@@ -1,0 +1,2261 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GeoMeteoBsT - Il Meteo in Tempo Reale</title>
+
+    <!-- Fonts: Exo 2 & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Exo+2:ital,wght@0,600;0,700;0,800;1,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Exo 2', 'sans-serif'],
+                    },
+                    colors: {
+                        space: '#0b101d',
+                        panel: '#1d222e',
+                        cardDark: '#121a2d',
+                        skyBrand: '#009ef7',
+                        skyLight: '#00b7ff',
+                        emeraldDonate: '#00c471',
+                    }
+                }
+            }
+        };
+    </script>
+
+    <!-- Leaflet.js for Interactive OpenStreetMap -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+    <style>
+        /* Sfondo cielo notturno stellato ispirato a GeoMeteoBsT */
+        body {
+            background-color: #090e1a;
+            background-image:
+                radial-gradient(circle at 18% 12%, rgba(0, 158, 247, 0.14) 0%, transparent 40%),
+                radial-gradient(circle at 82% 85%, rgba(14, 165, 233, 0.16) 0%, transparent 48%),
+                radial-gradient(1px 1px at 10% 20%, rgba(255,255,255,0.45) 1px, transparent 0),
+                radial-gradient(1px 1px at 32% 65%, rgba(255,255,255,0.35) 1px, transparent 0),
+                radial-gradient(1.5px 1.5px at 70% 15%, rgba(255,255,255,0.4) 1px, transparent 0),
+                radial-gradient(1px 1px at 88% 42%, rgba(255,255,255,0.35) 1px, transparent 0),
+                radial-gradient(1px 1px at 54% 88%, rgba(255,255,255,0.28) 1px, transparent 0);
+            background-attachment: fixed;
+            color: #f1f5f9;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* Scrollbar elegante per previsioni orarie e chat */
+        .custom-scroll::-webkit-scrollbar {
+            height: 6px;
+            width: 6px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 9999px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.35);
+            border-radius: 9999px;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb:hover {
+            background: rgba(0, 158, 247, 0.7);
+        }
+
+        /* Animazione onde audio per Ascolta Meteo */
+        @keyframes eqBounce {
+            0%, 100% { transform: scaleY(0.35); }
+            50% { transform: scaleY(1); }
+        }
+        .eq-bar {
+            animation: eqBounce 0.8s ease-in-out infinite;
+            transform-origin: bottom;
+        }
+        .eq-bar:nth-child(2) { animation-delay: 0.15s; }
+        .eq-bar:nth-child(3) { animation-delay: 0.3s; }
+        .eq-bar:nth-child(4) { animation-delay: 0.45s; }
+
+        /* Leaflet Z-Index fix per convivere con dropdown e modali */
+        .leaflet-pane { z-index: 10 !important; }
+        .leaflet-top, .leaflet-bottom { z-index: 15 !important; }
+        .leaflet-control-attribution {
+            font-size: 9px !important;
+            background: rgba(255, 255, 255, 0.82) !important;
+            border-top-left-radius: 8px;
+        }
+
+        /* Typing dots per Alis */
+        @keyframes dotPulse {
+            0%, 80%, 100% { opacity: 0.25; transform: scale(0.8); }
+            40% { opacity: 1; transform: scale(1.1); }
+        }
+        .typing-dot {
+            animation: dotPulse 1.2s infinite ease-in-out;
+        }
+        .typing-dot:nth-child(2) { animation-delay: 0.2s; }
+        .typing-dot:nth-child(3) { animation-delay: 0.4s; }
+
+        /* Animazione morbida ingresso modali */
+        @keyframes fadeUp {
+            from { opacity: 0; transform: translateY(14px) scale(0.98); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .animate-fade-up {
+            animation: fadeUp 0.25s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="font-sans antialiased selection:bg-sky-500 selection:text-white">
+
+    <!-- ================= TOAST NOTIFICATIONS ================= -->
+    <div id="toast-container" class="fixed top-4 right-4 z-[90] flex flex-col gap-2 pointer-events-none max-w-xs w-full px-2 sm:px-0"></div>
+
+    <!-- ================= AUDIO PLAYER BANNER (ASCOLTA METEO) ================= -->
+    <div id="audio-banner" class="hidden fixed bottom-24 left-1/2 -translate-x-1/2 z-[75] w-[92%] max-w-md bg-[#11192c]/95 backdrop-blur-xl border border-sky-500/40 rounded-2xl px-4 py-3 shadow-2xl flex items-center justify-between gap-3 animate-fade-up">
+        <div class="flex items-center gap-3 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-sky-500/20 flex items-end justify-center gap-1 pb-2 px-1.5 shrink-0">
+                <span class="eq-bar w-1 h-4 bg-sky-400 rounded-full"></span>
+                <span class="eq-bar w-1 h-5 bg-sky-300 rounded-full"></span>
+                <span class="eq-bar w-1 h-3 bg-sky-400 rounded-full"></span>
+                <span class="eq-bar w-1 h-4 bg-sky-300 rounded-full"></span>
+            </div>
+            <div class="min-w-0">
+                <p id="audio-banner-title" class="text-xs font-bold text-sky-400 uppercase tracking-wider truncate">Ascolta Meteo</p>
+                <p id="audio-banner-status" class="text-sm text-white truncate">Riproduzione in corso...</p>
+            </div>
+        </div>
+        <button id="audio-stop-btn" class="shrink-0 bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 border border-rose-500/30 rounded-xl px-3 py-1.5 text-xs font-semibold transition cursor-pointer">
+            Stop
+        </button>
+    </div>
+
+    <!-- ================= MODALE SELEZIONE LINGUA (AVVIO) ================= -->
+    <div id="lang-modal" class="hidden fixed inset-0 z-[80] bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-[#0e1526] border border-slate-700/70 rounded-3xl max-w-md w-full p-7 sm:p-8 shadow-2xl text-center animate-fade-up">
+            <!-- Icona Globo -->
+            <div class="w-16 h-16 mx-auto mb-5 rounded-full bg-sky-500/15 border border-sky-500/35 flex items-center justify-center text-sky-400 shadow-lg shadow-sky-500/10">
+                <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                    <circle cx="12" cy="12" r="9.5"></circle>
+                    <path d="M2.5 12h19M12 2.5c2.6 2.8 4 6.1 4 9.5s-1.4 6.7-4 9.5c-2.6-2.8-4-6.1-4-9.5s1.4-6.7 4-9.5z"></path>
+                </svg>
+            </div>
+            <h2 id="lang-modal-title" class="font-display text-2xl sm:text-3xl font-extrabold text-white mb-6 tracking-tight">Scegli la tua lingua</h2>
+
+            <div class="grid grid-cols-2 gap-3.5">
+                <button onclick="selectInitialLanguage('it')" class="group flex items-center gap-3 bg-[#1c2436] hover:bg-[#253048] border border-slate-600/50 hover:border-sky-400/70 rounded-2xl px-4 py-4 text-left transition-all duration-200 cursor-pointer">
+                    <span class="text-sm font-extrabold text-slate-300 group-hover:text-sky-400 tracking-wide">IT</span>
+                    <span class="text-base font-bold text-white">Italiano</span>
+                </button>
+                <button onclick="selectInitialLanguage('en')" class="group flex items-center gap-3 bg-[#1c2436] hover:bg-[#253048] border border-slate-600/50 hover:border-sky-400/70 rounded-2xl px-4 py-4 text-left transition-all duration-200 cursor-pointer">
+                    <span class="text-sm font-extrabold text-slate-300 group-hover:text-sky-400 tracking-wide">GB</span>
+                    <span class="text-base font-bold text-white">English</span>
+                </button>
+                <button onclick="selectInitialLanguage('es')" class="group flex items-center gap-3 bg-[#1c2436] hover:bg-[#253048] border border-slate-600/50 hover:border-sky-400/70 rounded-2xl px-4 py-4 text-left transition-all duration-200 cursor-pointer">
+                    <span class="text-sm font-extrabold text-slate-300 group-hover:text-sky-400 tracking-wide">ES</span>
+                    <span class="text-base font-bold text-white">Español</span>
+                </button>
+                <button onclick="selectInitialLanguage('fr')" class="group flex items-center gap-3 bg-[#1c2436] hover:bg-[#253048] border border-slate-600/50 hover:border-sky-400/70 rounded-2xl px-4 py-4 text-left transition-all duration-200 cursor-pointer">
+                    <span class="text-sm font-extrabold text-slate-300 group-hover:text-sky-400 tracking-wide">FR</span>
+                    <span class="text-base font-bold text-white">Français</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= MODALE IMPOSTAZIONI ================= -->
+    <div id="settings-modal" class="hidden fixed inset-0 z-[80] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-[#121a2d] border border-slate-700/80 rounded-3xl max-w-md w-full p-6 shadow-2xl animate-fade-up">
+            <div class="flex items-center justify-between mb-5">
+                <h3 data-i18n="settingsTitle" class="font-display text-xl font-bold text-white">Impostazioni</h3>
+                <button onclick="closeSettingsModal()" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition cursor-pointer" aria-label="Chiudi">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <!-- Lingua -->
+            <div class="mb-5">
+                <label data-i18n="languageLabel" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Lingua</label>
+                <div class="grid grid-cols-2 gap-2.5">
+                    <button data-lang-btn="it" onclick="changeLanguage('it')" class="lang-opt-btn flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-slate-700 bg-slate-800/60 hover:border-sky-400 text-sm font-semibold transition cursor-pointer">
+                        <span class="text-slate-400 font-bold">IT</span> Italiano
+                    </button>
+                    <button data-lang-btn="en" onclick="changeLanguage('en')" class="lang-opt-btn flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-slate-700 bg-slate-800/60 hover:border-sky-400 text-sm font-semibold transition cursor-pointer">
+                        <span class="text-slate-400 font-bold">GB</span> English
+                    </button>
+                    <button data-lang-btn="es" onclick="changeLanguage('es')" class="lang-opt-btn flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-slate-700 bg-slate-800/60 hover:border-sky-400 text-sm font-semibold transition cursor-pointer">
+                        <span class="text-slate-400 font-bold">ES</span> Español
+                    </button>
+                    <button data-lang-btn="fr" onclick="changeLanguage('fr')" class="lang-opt-btn flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-slate-700 bg-slate-800/60 hover:border-sky-400 text-sm font-semibold transition cursor-pointer">
+                        <span class="text-slate-400 font-bold">FR</span> Français
+                    </button>
+                </div>
+            </div>
+
+            <!-- Unità di misura -->
+            <div class="mb-5">
+                <label data-i18n="unitLabel" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Unità di temperatura</label>
+                <div class="grid grid-cols-2 gap-2.5">
+                    <button id="unit-c-btn" onclick="setUnit('C')" class="px-4 py-2.5 rounded-xl border text-sm font-bold transition cursor-pointer">°C (Celsius)</button>
+                    <button id="unit-f-btn" onclick="setUnit('F')" class="px-4 py-2.5 rounded-xl border text-sm font-bold transition cursor-pointer">°F (Fahrenheit)</button>
+                </div>
+            </div>
+
+            <!-- Stato Xweather API & Azioni -->
+            <div class="p-3.5 rounded-2xl bg-slate-900/70 border border-slate-700/60 mb-4">
+                <div class="flex items-center justify-between text-xs mb-1.5">
+                    <span class="text-slate-400 font-medium">Provider Meteo Live</span>
+                    <span id="api-status-badge" class="inline-flex items-center gap-1.5 font-semibold text-emerald-400">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> Xweather API
+                    </span>
+                </div>
+                <p id="api-last-update" class="text-[11px] text-slate-400">Aggiornamento in tempo reale attivo</p>
+            </div>
+
+            <div class="flex gap-2.5">
+                <button onclick="requestUserGeolocation(true); closeSettingsModal();" class="flex-1 flex items-center justify-center gap-2 bg-sky-500 hover:bg-sky-400 text-white font-semibold py-2.5 px-4 rounded-xl text-sm transition cursor-pointer">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/><circle cx="12" cy="12" r="4"/></svg>
+                    <span data-i18n="useGps">Mia posizione</span>
+                </button>
+                <button onclick="refreshCurrentWeather(); closeSettingsModal();" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm transition cursor-pointer" data-i18n="refresh">
+                    Aggiorna
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= WRAPPER PRINCIPALE ================= -->
+    <div class="max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-6">
+
+        <!-- ================= HEADER BAR ================= -->
+        <header class="flex flex-wrap items-center justify-between gap-3 sm:gap-4 mb-5 sm:mb-6">
+            <!-- Brand Logo (SVG fedele al logo GeoMeteoBsT) -->
+            <button onclick="refreshCurrentWeather()" class="flex items-center gap-2.5 group focus:outline-none cursor-pointer" title="GeoMeteoBsT">
+                <svg class="w-16 h-16 sm:w-20 sm:h-20 drop-shadow-[0_4px_14px_rgba(0,168,255,0.45)] group-hover:scale-105 transition-transform duration-200" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="globeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stop-color="#125ca1"/>
+                            <stop offset="55%" stop-color="#0a2e5c"/>
+                            <stop offset="100%" stop-color="#061b3a"/>
+                        </linearGradient>
+                        <linearGradient id="cloudGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stop-color="#ffffff"/>
+                            <stop offset="70%" stop-color="#d8f1ff"/>
+                            <stop offset="100%" stop-color="#8cd3f7"/>
+                        </linearGradient>
+                        <radialGradient id="sunGlow" cx="50%" cy="50%" r="50%">
+                            <stop offset="0%" stop-color="#fffce0"/>
+                            <stop offset="45%" stop-color="#ffd54f"/>
+                            <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+                        </radialGradient>
+                        <linearGradient id="boltGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                            <stop offset="0%" stop-color="#ffd13b"/>
+                            <stop offset="100%" stop-color="#f97316"/>
+                        </linearGradient>
+                    </defs>
+                    <!-- Contorno azzurro stile sticker -->
+                    <circle cx="100" cy="100" r="82" fill="#9cdbff" opacity="0.95"/>
+                    <circle cx="100" cy="100" r="76" fill="#07224a"/>
+                    <circle cx="100" cy="100" r="71" fill="url(#globeGrad)"/>
+
+                    <!-- Griglia globo -->
+                    <g stroke="#5ec2f7" stroke-width="2" fill="none" opacity="0.65">
+                        <ellipse cx="100" cy="100" rx="36" ry="70"/>
+                        <ellipse cx="100" cy="100" rx="58" ry="70"/>
+                        <path d="M35 72 Q100 58 165 72"/>
+                        <path d="M32 132 Q100 148 168 132"/>
+                        <path d="M48 152 Q100 164 152 152"/>
+                    </g>
+
+                    <!-- Raggi Sole alto a destra -->
+                    <g stroke="#fbbf24" stroke-width="3.5" stroke-linecap="round">
+                        <line x1="138" y1="54" x2="140" y2="20"/>
+                        <line x1="145" y1="57" x2="165" y2="29"/>
+                        <line x1="150" y1="64" x2="180" y2="48"/>
+                        <line x1="151" y1="72" x2="181" y2="71"/>
+                        <line x1="130" y1="54" x2="112" y2="28"/>
+                    </g>
+                    <circle cx="139" cy="64" r="24" fill="url(#sunGlow)"/>
+                    <circle cx="139" cy="64" r="11" fill="#fffbeb"/>
+
+                    <!-- Nuvola soffice -->
+                    <path d="M48 92 C48 76 62 66 76 68 C83 52 108 48 122 61 C134 57 148 66 151 79 C161 82 164 91 160 97 L46 97 Z" fill="url(#cloudGrad)" stroke="#07224a" stroke-width="3" stroke-linejoin="round"/>
+                    <!-- Onda blu sotto nuvola -->
+                    <path d="M34 96 Q78 82 122 96 Q148 103 168 95" fill="none" stroke="#38bdf8" stroke-width="3.5" stroke-linecap="round"/>
+
+                    <!-- Gocce di pioggia & Vento in basso a sinistra -->
+                    <g fill="#38bdf8">
+                        <path d="M62 123 C62 123 57 132 57 135 A5 5 0 0 0 67 135 C67 132 62 123 62 123 Z"/>
+                        <path d="M76 126 C76 126 72 134 72 137 A4 4 0 0 0 80 137 C80 134 76 126 76 126 Z"/>
+                        <path d="M89 124 C89 124 85 131 85 134 A4 4 0 0 0 93 134 C93 131 89 124 89 124 Z"/>
+                    </g>
+                    <!-- Simbolo vento -->
+                    <path d="M56 146 H98 C105 146 108 140 105 136 C102 133 96 135 96 139" fill="none" stroke="#9cdbff" stroke-width="3.2" stroke-linecap="round"/>
+                    <path d="M66 154 H94 C99 154 102 159 98 162" fill="none" stroke="#9cdbff" stroke-width="2.8" stroke-linecap="round"/>
+
+                    <!-- Fulmine arancione in basso a destra -->
+                    <polygon points="122,120 144,120 131,142 146,142 110,183 121,150 109,150" fill="url(#boltGrad)" stroke="#07224a" stroke-width="4" stroke-linejoin="round"/>
+
+                    <!-- Banner centrale GeoMeteoBsT -->
+                    <rect x="8" y="84" width="184" height="39" rx="14" fill="#9cdbff"/>
+                    <rect x="13" y="88" width="174" height="31" rx="10" fill="#072047"/>
+                    <text x="100" y="112" text-anchor="middle" fill="#ffffff" font-family="'Exo 2', sans-serif" font-weight="800" font-style="italic" font-size="25.5" letter-spacing="-0.4">GeoMeteoBsT</text>
+                </svg>
+            </button>
+
+            <!-- Barra di ricerca città + GPS -->
+            <div class="relative flex-1 min-w-[230px] max-w-xl order-3 sm:order-2 w-full sm:w-auto">
+                <div class="relative flex items-center">
+                    <svg class="w-4 h-4 text-slate-400 absolute left-4 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <circle cx="11" cy="11" r="7.5"></circle>
+                        <path d="M20 20l-3.8-3.8" stroke-linecap="round"></path>
+                    </svg>
+                    <input
+                        id="city-search-input"
+                        type="text"
+                        autocomplete="off"
+                        data-i18n-placeholder="searchPlaceholder"
+                        placeholder="Cerca città..."
+                        class="w-full bg-white text-slate-800 placeholder-slate-400 rounded-2xl py-3 pl-11 pr-12 text-sm sm:text-base font-medium shadow-md focus:outline-none focus:ring-2 focus:ring-sky-400 transition"
+                    />
+                    <button
+                        id="gps-btn"
+                        onclick="requestUserGeolocation(true)"
+                        title="Usa la mia posizione GPS"
+                        class="absolute right-2.5 w-8 h-8 rounded-xl text-slate-500 hover:text-sky-600 hover:bg-sky-50 flex items-center justify-center transition cursor-pointer"
+                    >
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path d="M12 2v3m0 14v3M2 12h3m14 0h3" stroke-linecap="round"/>
+                            <circle cx="12" cy="12" r="4"/>
+                        </svg>
+                    </button>
+                </div>
+                <!-- Dropdown risultati autocompletamento -->
+                <div id="search-results" class="hidden absolute left-0 right-0 top-full mt-2 bg-[#161e2e] border border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden z-50"></div>
+            </div>
+
+            <!-- Pulsanti Destra: Impostazioni + Ascolta Meteo -->
+            <div class="flex items-center gap-2.5 order-2 sm:order-3">
+                <!-- Pulsante Impostazioni -->
+                <button
+                    onclick="openSettingsModal()"
+                    title="Impostazioni"
+                    class="w-11 h-11 rounded-2xl bg-[#192234] hover:bg-[#233049] border border-slate-700/80 text-sky-400 flex items-center justify-center shadow-md transition cursor-pointer"
+                >
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="3"></circle>
+                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"></path>
+                    </svg>
+                </button>
+
+                <!-- Dropdown Ascolta Meteo -->
+                <div class="relative" id="listen-dropdown-wrapper">
+                    <button
+                        id="listen-btn"
+                        onclick="toggleListenMenu()"
+                        class="flex items-center gap-2.5 bg-[#192234] hover:bg-[#233049] border border-slate-700/80 text-white font-semibold text-sm px-4 py-2.5 h-11 rounded-2xl shadow-md transition cursor-pointer"
+                    >
+                        <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path d="M3 18v-6a9 9 0 0 1 18 0v6"></path>
+                            <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path>
+                        </svg>
+                        <span data-i18n="listenWeather">Ascolta Meteo</span>
+                        <svg id="listen-chevron" class="w-4 h-4 text-slate-400 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                    </button>
+
+                    <!-- Menu Tendina -->
+                    <div id="listen-menu" class="hidden absolute right-0 mt-2 w-56 bg-[#172133] border border-slate-700/90 rounded-2xl shadow-2xl overflow-hidden z-50 animate-fade-up">
+                        <button onclick="speakWeather('today')" class="w-full text-left px-4 py-3.5 text-sm font-semibold text-slate-100 hover:bg-sky-500/15 hover:text-sky-300 border-b border-slate-700/60 transition flex items-center gap-2.5 cursor-pointer">
+                            <span data-i18n="listenToday">Panoramica di Oggi</span>
+                        </button>
+                        <button onclick="speakWeather('3days')" class="w-full text-left px-4 py-3.5 text-sm font-semibold text-slate-100 hover:bg-sky-500/15 hover:text-sky-300 border-b border-slate-700/60 transition flex items-center gap-2.5 cursor-pointer">
+                            <span data-i18n="listen3Days">Prossimi 3 giorni</span>
+                        </button>
+                        <button onclick="speakWeather('alis')" class="w-full text-left px-4 py-3.5 text-sm font-semibold text-slate-100 hover:bg-sky-500/15 hover:text-sky-300 transition flex items-center gap-2.5 cursor-pointer">
+                            <svg class="w-4 h-4 text-purple-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
+                                <path d="M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16z"/>
+                            </svg>
+                            <span data-i18n="listenAlis">Previsioni di Alis</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- ================= DASHBOARD PRINCIPALE ================= -->
+        <main class="relative bg-[#202634]/95 backdrop-blur-md border border-slate-700/50 rounded-[28px] p-4 sm:p-7 shadow-2xl">
+
+            <!-- Loading Overlay -->
+            <div id="loading-overlay" class="hidden absolute inset-0 z-40 bg-[#1b202c]/80 backdrop-blur-sm rounded-[28px] flex flex-col items-center justify-center gap-3">
+                <div class="w-11 h-11 border-4 border-sky-500/30 border-t-sky-400 rounded-full animate-spin"></div>
+                <p data-i18n="loadingData" class="text-sm font-semibold text-sky-300">Caricamento dati Xweather in tempo reale...</p>
+            </div>
+
+            <!-- SEZIONE SUPERIORE: Card Blu + 8 Metriche (Sx) | Preferiti + Mappa + Dona (Dx) -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 mb-8">
+
+                <!-- COLONNA SINISTRA (7/12) -->
+                <div class="lg:col-span-7 flex flex-col gap-4">
+
+                    <!-- HERO CARD BLU -->
+                    <div class="relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#0099f2] via-[#00a6fb] to-[#00bdfc] p-5 sm:p-6 text-white shadow-lg shadow-sky-500/20">
+                        <!-- Decorazione morbida -->
+                        <div class="pointer-events-none absolute -right-10 -top-10 w-44 h-44 rounded-full bg-white/10 blur-2xl"></div>
+
+                        <div class="relative flex items-start justify-between gap-3">
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-2 mb-1">
+                                    <p id="hero-date" class="text-sm sm:text-base font-medium text-white/90 capitalize">--</p>
+                                    <span class="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider bg-white/15 px-2 py-0.5 rounded-full">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-300 animate-pulse"></span> Live
+                                    </span>
+                                </div>
+                                <h1 id="hero-city" class="font-display text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight truncate">Roma, Lazio</h1>
+                                <div class="flex flex-wrap items-center gap-2.5 mt-3">
+                                    <span id="hero-icon" class="w-9 h-9 rounded-xl bg-white/20 backdrop-blur-sm flex items-center justify-center text-2xl shadow-inner">☀️</span>
+                                    <div>
+                                        <p id="hero-condition" class="text-base sm:text-lg font-semibold leading-snug">--</p>
+                                        <p id="hero-feels" class="text-xs text-white/85 font-medium">--</p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Destra: Cuore Preferiti + Temperatura Gigante -->
+                            <div class="flex flex-col items-end justify-between shrink-0">
+                                <button
+                                    id="fav-toggle-btn"
+                                    onclick="toggleFavoriteCity()"
+                                    title="Salva tra i preferiti"
+                                    class="w-10 h-10 rounded-full hover:bg-white/15 flex items-center justify-center transition cursor-pointer -mr-1 -mt-1"
+                                >
+                                    <svg id="fav-heart-icon" class="w-6 h-6 text-white transition-transform active:scale-90" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 0 0 0 6.364L12 20.364l7.682-7.682a4.5 4.5 0 0 0-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 0 0-6.364 0z"/>
+                                    </svg>
+                                </button>
+                                <div id="hero-temp" class="font-display text-6xl sm:text-7xl font-extrabold tracking-tighter leading-none mt-2">--°</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- GRIGLIA 8 CARD METRICHE BIANCHE -->
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-3.5">
+
+                        <!-- 1. VENTO -->
+                        <div class="bg-white rounded-2xl p-3.5 sm:p-4 text-center shadow-sm flex flex-col items-center justify-between min-h-[118px] hover:shadow-md transition">
+                            <div class="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9.59 4.59A2 2 0 1 1 11 8H2m10.59 11.41A2 2 0 1 0 14 16H2m15.73-8.27A2.5 2.5 0 1 1 19.5 12H2" stroke-linecap="round"/></svg>
+                                <span data-i18n="metricWind">VENTO</span>
+                            </div>
+                            <div id="val-wind" class="font-display text-2xl font-extrabold text-slate-900 my-1">--</div>
+                            <div id="unit-wind" class="text-xs font-medium text-slate-400">km/h</div>
+                        </div>
+
+                        <!-- 2. DIREZIONE -->
+                        <div class="bg-white rounded-2xl p-3.5 sm:p-4 text-center shadow-sm flex flex-col items-center justify-between min-h-[118px] hover:shadow-md transition">
+                            <div class="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+                                <span data-i18n="metricDir">DIR</span>
+                            </div>
+                            <div id="val-dir" class="font-display text-2xl font-extrabold text-slate-900 my-1">--</div>
+                            <div id="val-dir-label" class="text-xs font-medium text-slate-400">--</div>
+                        </div>
+
+                        <!-- 3. PRESSIONE -->
+                        <div class="bg-white rounded-2xl p-3.5 sm:p-4 text-center shadow-sm flex flex-col items-center justify-between min-h-[118px] hover:shadow-md transition">
+                            <div class="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 14l4-4M3.34 19a10 10 0 1 1 17.32 0" stroke-linecap="round"/></svg>
+                                <span data-i18n="metricPressure">PRESSIONE</span>
+                            </div>
+                            <div id="val-pressure" class="font-display text-2xl font-extrabold text-slate-900 my-1">--</div>
+                            <div class="text-xs font-medium text-slate-400">mBar</div>
+                        </div>
+
+                        <!-- 4. UMIDITÀ -->
+                        <div class="bg-white rounded-2xl p-3.5 sm:p-4 text-center shadow-sm flex flex-col items-center justify-between min-h-[118px] hover:shadow-md transition">
+                            <div class="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+                                <span data-i18n="metricHumidity">UMIDITÀ</span>
+                            </div>
+                            <div id="val-humidity" class="font-display text-2xl font-extrabold text-slate-900 my-1">--%</div>
+                            <div data-i18n="relativeLabel" class="text-xs font-medium text-slate-400">Relativa</div>
+                        </div>
+
+                        <!-- 5. LUNA -->
+                        <div class="bg-white rounded-2xl p-3.5 sm:p-4 text-center shadow-sm flex flex-col items-center justify-between min-h-[118px] hover:shadow-md transition">
+                            <div class="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                <svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                                <span data-i18n="metricMoon">LUNA</span>
+                            </div>
+                            <div id="val-moon-icon" class="text-2xl my-0.5 leading-none">🌔</div>
+                            <div id="val-moon-name" class="text-[11px] font-semibold text-slate-500 leading-tight">--</div>
+                        </div>
+
+                        <!-- 6. GIARDINO -->
+                        <div class="bg-white rounded-2xl p-3.5 sm:p-4 text-center shadow-sm flex flex-col items-center justify-between min-h-[118px] hover:shadow-md transition">
+                            <div class="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-sky-600">
+                                <svg class="w-3.5 h-3.5 text-sky-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 22v-9m0 0C12 9 8.5 6 4 6c0 4.5 3 7 8 7zm0 0c0-4 3.5-7 8-7 0 4.5-3 7-8 7z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                <span data-i18n="metricGarden">GIARDINO</span>
+                            </div>
+                            <p id="val-garden-tip" class="text-[11px] sm:text-xs font-semibold text-slate-700 leading-snug my-auto">--</p>
+                        </div>
+
+                        <!-- 7. ALBA -->
+                        <div class="bg-white rounded-2xl p-3.5 sm:p-4 text-center shadow-sm flex flex-col items-center justify-between min-h-[118px] hover:shadow-md transition">
+                            <div class="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                <svg class="w-3.5 h-3.5 text-amber-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M17 18a5 5 0 0 0-10 0M12 2v7m-7.78 1.22l1.42 1.42M1 18h2m18 0h2m-4.64-6.36l1.42-1.42M23 22H1M8 6l4-4 4 4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                <span data-i18n="metricSunrise">ALBA</span>
+                            </div>
+                            <div id="val-sunrise" class="font-display text-2xl font-extrabold text-slate-900 my-1">--:--</div>
+                            <div data-i18n="timeLabel" class="text-xs font-medium text-slate-400">Ora</div>
+                        </div>
+
+                        <!-- 8. TRAMONTO -->
+                        <div class="bg-white rounded-2xl p-3.5 sm:p-4 text-center shadow-sm flex flex-col items-center justify-between min-h-[118px] hover:shadow-md transition">
+                            <div class="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                <svg class="w-3.5 h-3.5 text-orange-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M17 18a5 5 0 0 0-10 0M12 9V2m-7.78 8.22l1.42 1.42M1 18h2m18 0h2m-4.64-6.36l1.42-1.42M23 22H1M16 6l-4 4-4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                <span data-i18n="metricSunset">TRAMONTO</span>
+                            </div>
+                            <div id="val-sunset" class="font-display text-2xl font-extrabold text-slate-900 my-1">--:--</div>
+                            <div data-i18n="timeLabel" class="text-xs font-medium text-slate-400">Ora</div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- COLONNA DESTRA (5/12): Città Preferite + Mappa Interattiva + Dona -->
+                <div class="lg:col-span-5 flex flex-col gap-3.5">
+                    <!-- Barra Città Preferite -->
+                    <div id="favorites-bar" class="min-h-[28px] flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                        <span data-i18n="noFavCities">Nessuna città salvata. Usa la ricerca o il ♥.</span>
+                    </div>
+
+                    <!-- Mappa Interattiva Leaflet -->
+                    <div class="relative flex-1 min-h-[270px] sm:min-h-[320px] rounded-[22px] overflow-hidden border border-slate-600/40 shadow-lg bg-slate-800">
+                        <div id="weather-map" class="w-full h-full min-h-[270px] sm:min-h-[320px]"></div>
+                        <div class="absolute bottom-2 left-2 z-20 pointer-events-none bg-slate-900/75 backdrop-blur-sm text-[10px] text-slate-200 px-2.5 py-1 rounded-lg">
+                            <span data-i18n="mapHint">Clicca sulla mappa per cambiare zona</span>
+                        </div>
+                    </div>
+
+                    <!-- Pulsante Verde Dona (PayPal Bytestoretech) -->
+                    <a
+                        href="https://www.paypal.com/donate/?hosted_button_id=TBW6Z36SWXUT4"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="w-full bg-[#00c471] hover:bg-[#00b065] active:scale-[0.99] text-white font-display font-bold text-base py-3.5 px-6 rounded-2xl shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2.5 transition"
+                    >
+                        <span>☕</span>
+                        <span data-i18n="donateBtn">Dona</span>
+                    </a>
+                </div>
+            </div>
+
+            <!-- ================= PREVISIONI ORARIE OGGI ================= -->
+            <section class="mb-8">
+                <div class="flex items-center justify-between mb-4">
+                    <h2 data-i18n="hourlyTitle" class="font-display text-lg sm:text-xl font-bold text-white">Previsioni Orarie Oggi</h2>
+                    <div class="hidden sm:flex items-center gap-1.5">
+                        <button onclick="scrollHourly(-260)" class="w-8 h-8 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition cursor-pointer" aria-label="Scorri a sinistra">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        </button>
+                        <button onclick="scrollHourly(260)" class="w-8 h-8 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 flex items-center justify-center transition cursor-pointer" aria-label="Scorri a destra">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        </button>
+                    </div>
+                </div>
+
+                <div id="hourly-container" class="flex gap-3 sm:gap-3.5 overflow-x-auto pb-3 custom-scroll scroll-smooth">
+                    <!-- Popolato dinamicamente da Xweather -->
+                </div>
+            </section>
+
+            <!-- ================= PROSSIMI 3 GIORNI ================= -->
+            <section>
+                <div class="flex items-center justify-between mb-4">
+                    <h2 data-i18n="dailyTitle" class="font-display text-lg sm:text-xl font-bold text-white">Prossimi 3 giorni</h2>
+                    <span data-i18n="tapForDetails" class="text-xs text-slate-400">Tocca un giorno per i dettagli</span>
+                </div>
+
+                <div id="daily-container" class="flex flex-col gap-3">
+                    <!-- Popolato dinamicamente da Xweather -->
+                </div>
+            </section>
+        </main>
+
+        <!-- ================= FOOTER ================= -->
+        <footer class="text-center text-xs text-slate-500 mt-6 pb-8">
+            <p>&copy; 2026 <a href="https://bytestoretech.it" target="_blank" rel="noopener noreferrer" class="text-sky-400 hover:underline font-medium">Bytestoretech.it</a> &bull; GeoMeteoBsT &bull; <span data-i18n="poweredBy">Dati meteo in tempo reale forniti da Xweather</span></p>
+        </footer>
+    </div>
+
+    <!-- ================= CHATBOT ALIS (FLOATING WIDGET) ================= -->
+    <!-- Finestra Chat Alis -->
+    <div id="alis-chat-window" class="hidden fixed bottom-24 right-4 sm:right-6 z-[70] w-[calc(100vw-2rem)] sm:w-[390px] max-h-[75vh] bg-white rounded-3xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden animate-fade-up">
+        <!-- Header Blu Alis -->
+        <div class="bg-gradient-to-r from-[#0092ea] to-[#00afff] px-5 py-4 flex items-center justify-between text-white shrink-0">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center text-xl shadow-inner">
+                    🧑‍💼
+                </div>
+                <div>
+                    <h3 data-i18n="alisTitle" class="font-display font-bold text-base leading-tight">Previsioni di Alis</h3>
+                    <p id="alis-subtitle" class="text-[11px] text-white/85 font-medium">Assistente Meteo AI</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-1">
+                <button onclick="resetAlisChat()" title="Nuova conversazione" class="w-8 h-8 rounded-full hover:bg-white/15 flex items-center justify-center transition cursor-pointer">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
+                <button onclick="toggleAlisChat(false)" aria-label="Chiudi chat" class="w-8 h-8 rounded-full hover:bg-white/15 flex items-center justify-center transition cursor-pointer">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/></svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Area Messaggi -->
+        <div id="alis-messages" class="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/70 custom-scroll min-h-[260px] max-h-[420px]">
+            <!-- Messaggi inseriti via JS -->
+        </div>
+
+        <!-- Suggerimenti rapidi (hobby/passioni) -->
+        <div id="alis-quick-chips" class="px-4 py-2 bg-white border-t border-slate-100 flex gap-1.5 overflow-x-auto custom-scroll shrink-0">
+            <!-- Popolati in base alla lingua -->
+        </div>
+
+        <!-- Input Chat -->
+        <form id="alis-form" onsubmit="handleAlisSubmit(event)" class="p-3 bg-white border-t border-slate-100 flex items-center gap-2 shrink-0">
+            <input
+                id="alis-input"
+                type="text"
+                autocomplete="off"
+                data-i18n-placeholder="alisPlaceholder"
+                placeholder="Chiedimi qualcosa sul meteo..."
+                class="flex-1 bg-slate-100 text-slate-800 placeholder-slate-400 rounded-2xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-sky-400 transition"
+            />
+            <button
+                id="alis-send-btn"
+                type="submit"
+                class="w-10 h-10 rounded-2xl bg-[#6ecbf5] hover:bg-[#009ef7] text-white flex items-center justify-center shadow-sm transition shrink-0 cursor-pointer disabled:opacity-50"
+            >
+                <svg class="w-5 h-5 translate-x-[-1px] translate-y-[1px]" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </button>
+        </form>
+    </div>
+
+    <!-- Pulsante Fluttuante Apri Chat Alis -->
+    <button
+        id="alis-fab"
+        onclick="toggleAlisChat()"
+        aria-label="Chatta con Alis"
+        class="fixed bottom-5 right-5 z-[70] w-14 h-14 rounded-full bg-gradient-to-br from-[#009ef7] to-[#0077d6] hover:scale-105 active:scale-95 text-white shadow-xl shadow-sky-500/40 flex items-center justify-center transition cursor-pointer"
+    >
+        <svg id="alis-fab-icon-chat" class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <svg id="alis-fab-icon-close" class="hidden w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round"/>
+        </svg>
+    </button>
+
+    <!-- ================= LOGICA APPLICATIVA ================= -->
+    <script>
+        /* =========================================================================
+           1. CONFIGURAZIONE API XWEATHER & GEMINI
+           ========================================================================= */
+        const XWEATHER_RAW_KEY = 'SuQ259pXukhhD3yIgWojz_Iwi0i0cbQOPprNIuBq2CngaTsSRCN1ZsC25Xc32d';
+        const [XWEATHER_CLIENT_ID, XWEATHER_CLIENT_SECRET] = XWEATHER_RAW_KEY.split('_');
+        const XWEATHER_BASE_URL = 'https://data.api.xweather.com';
+
+        // Lasciare vuota: il runtime fornisce automaticamente la chiave Gemini
+        const GEMINI_API_KEY = "";
+
+        /* =========================================================================
+           2. STATO GLOBALE APPLICAZIONE
+           ========================================================================= */
+        const appState = {
+            lang: localStorage.getItem('geometeo_lang') || null,
+            unit: localStorage.getItem('geometeo_unit') || 'C',
+            location: {
+                name: 'Roma, Lazio',
+                lat: 41.9028,
+                lon: 12.4964
+            },
+            weather: null,
+            favorites: JSON.parse(localStorage.getItem('geometeo_favorites') || '[]'),
+            alisOpen: false,
+            alisMessages: [],
+            alisLastForecastText: '',
+            alisBusy: false,
+            activeAudio: null,
+            isSpeaking: false,
+            map: null,
+            marker: null,
+            searchTimer: null,
+            autoRefreshTimer: null
+        };
+
+        /* =========================================================================
+           3. INTERNAZIONALIZZAZIONE (IT, EN, ES, FR)
+           ========================================================================= */
+        const I18N = {
+            it: {
+                locale: 'it-IT',
+                speechLang: 'it-IT',
+                searchPlaceholder: 'Cerca città...',
+                listenWeather: 'Ascolta Meteo',
+                listenToday: 'Panoramica di Oggi',
+                listen3Days: 'Prossimi 3 giorni',
+                listenAlis: 'Previsioni di Alis',
+                settingsTitle: 'Impostazioni',
+                languageLabel: 'Lingua',
+                unitLabel: 'Unità di temperatura',
+                useGps: 'Mia posizione',
+                refresh: 'Aggiorna',
+                loadingData: 'Caricamento dati Xweather in tempo reale...',
+                metricWind: 'VENTO',
+                metricDir: 'DIR',
+                metricPressure: 'PRESSIONE',
+                metricHumidity: 'UMIDITÀ',
+                relativeLabel: 'Relativa',
+                metricMoon: 'LUNA',
+                metricGarden: 'GIARDINO',
+                metricSunrise: 'ALBA',
+                metricSunset: 'TRAMONTO',
+                timeLabel: 'Ora',
+                noFavCities: 'Nessuna città salvata. Usa la ricerca o il ♥.',
+                mapHint: 'Clicca sulla mappa per cambiare zona',
+                donateBtn: 'Dona',
+                hourlyTitle: 'Previsioni Orarie Oggi',
+                dailyTitle: 'Prossimi 3 giorni',
+                tapForDetails: 'Tocca un giorno per i dettagli',
+                poweredBy: 'Dati meteo in tempo reale forniti da Xweather',
+                hourLabel: 'ORA',
+                nowLabel: 'Oggi',
+                feelsLike: 'Percepita',
+                rainProb: 'Pioggia',
+                alisTitle: 'Previsioni di Alis',
+                alisSubtitle: 'Assistente Meteo AI',
+                alisPlaceholder: 'Chiedimi qualcosa sul meteo...',
+                alisGreeting: 'Ciao! Sono Alis, la tua assistente meteo personalizzata. Come ti chiami? E per cosa usi principalmente questa app (es. surf, pesca, agricoltura...)?',
+                quickChips: ['🏄 Surf', '🎣 Pesca', '🌱 Agricoltura', '🚴 Ciclismo', '🥾 Trekking'],
+                addedFav: 'aggiunta ai preferiti',
+                removedFav: 'rimossa dai preferiti',
+                gpsSuccess: 'Posizione GPS rilevata!',
+                gpsDenied: 'GPS non attivo: mostrato meteo di Roma',
+                audioGenerating: 'Preparazione voce in corso...',
+                audioPlaying: 'Riproduzione vocale attiva',
+                updatedAt: 'Aggiornato alle',
+                windDirs: {
+                    N: 'Nord', NNE: 'Nord-Nord-Est', NE: 'Nord-Est', ENE: 'Est-Nord-Est',
+                    E: 'Est', ESE: 'Est-Sud-Est', SE: 'Sud-Est', SSE: 'Sud-Sud-Est',
+                    S: 'Sud', SSW: 'Sud-Sud-Ovest', SW: 'Sud-Ovest', WSW: 'Ovest-Sud-Ovest',
+                    W: 'Ovest', WNW: 'Ovest-Nord-Ovest', NW: 'Nord-Ovest', NNW: 'Nord-Nord-Ovest'
+                },
+                moonPhases: {
+                    new: { name: 'Luna Nuova', tip: 'Luna nuova: momento ideale per riposo del terreno e potature.' },
+                    waxingCrescent: { name: 'Luna Crescente', tip: 'Luna crescente: perfetta per seminare ortaggi da foglia!' },
+                    firstQuarter: { name: 'Primo Quarto', tip: 'Primo quarto: ottima per trapianti e piante da frutto!' },
+                    waxingGibbous: { name: 'Gibbosa Crescente', tip: 'Luna crescente: perfetta per il tuo orto!' },
+                    full: { name: 'Luna Piena', tip: 'Luna piena: ideale per la raccolta di erbe e frutti maturi!' },
+                    waningGibbous: { name: 'Gibbosa Calante', tip: 'Luna calante: ottima per bulbi, radici e concimazione!' },
+                    lastQuarter: { name: 'Ultimo Quarto', tip: 'Ultimo quarto: perfetta per potare e curare il terreno.' },
+                    waningCrescent: { name: 'Luna Calante', tip: 'Luna calante: ideale per lavori di pulizia nell\'orto.' }
+                },
+                weatherMap: {
+                    clear: 'Sereno', sunny: 'Soleggiato', fair: 'Bel tempo',
+                    partlycloudy: 'Poco nuvoloso', mostlysunny: 'Prevalentemente sereno',
+                    mostlycloudy: 'Molto nuvoloso', cloudy: 'Coperto', overcast: 'Coperto',
+                    fog: 'Nebbia', mist: 'Foschia', haze: 'Foschia', smoke: 'Fumo', dust: 'Polvere',
+                    drizzle: 'Pioviggine', lightrain: 'Pioggia leggera', rain: 'Pioggia',
+                    heavyrain: 'Pioggia forte', showers: 'Rovesci',
+                    tstorm: 'Temporale', thunderstorm: 'Temporale',
+                    snow: 'Neve', lightsnow: 'Neve leggera', sleet: 'Nevischio', freezingrain: 'Pioggia gelata',
+                    wind: 'Ventoso', windy: 'Ventoso'
+                }
+            },
+            en: {
+                locale: 'en-GB',
+                speechLang: 'en-GB',
+                searchPlaceholder: 'Search city...',
+                listenWeather: 'Listen Weather',
+                listenToday: 'Today\'s Overview',
+                listen3Days: 'Next 3 Days',
+                listenAlis: 'Alis Forecast',
+                settingsTitle: 'Settings',
+                languageLabel: 'Language',
+                unitLabel: 'Temperature Unit',
+                useGps: 'My location',
+                refresh: 'Refresh',
+                loadingData: 'Loading real-time Xweather data...',
+                metricWind: 'WIND',
+                metricDir: 'DIR',
+                metricPressure: 'PRESSURE',
+                metricHumidity: 'HUMIDITY',
+                relativeLabel: 'Relative',
+                metricMoon: 'MOON',
+                metricGarden: 'GARDEN',
+                metricSunrise: 'SUNRISE',
+                metricSunset: 'SUNSET',
+                timeLabel: 'Time',
+                noFavCities: 'No saved cities yet. Search or tap ♥.',
+                mapHint: 'Click on the map to check any location',
+                donateBtn: 'Donate',
+                hourlyTitle: 'Today\'s Hourly Forecast',
+                dailyTitle: 'Next 3 Days',
+                tapForDetails: 'Tap a day for details',
+                poweredBy: 'Real-time weather data powered by Xweather',
+                hourLabel: 'HOUR',
+                nowLabel: 'Now',
+                feelsLike: 'Feels like',
+                rainProb: 'Rain',
+                alisTitle: 'Alis Forecast',
+                alisSubtitle: 'AI Weather Assistant',
+                alisPlaceholder: 'Ask me anything about the weather...',
+                alisGreeting: 'Hi! I\'m Alis, your personalized weather assistant. What\'s your name? And what do you mainly use this app for (e.g. surfing, fishing, gardening...)?',
+                quickChips: ['🏄 Surfing', '🎣 Fishing', '🌱 Gardening', '🚴 Cycling', '🥾 Hiking'],
+                addedFav: 'added to favorites',
+                removedFav: 'removed from favorites',
+                gpsSuccess: 'GPS location detected!',
+                gpsDenied: 'GPS unavailable: showing Rome weather',
+                audioGenerating: 'Preparing audio briefing...',
+                audioPlaying: 'Voice briefing playing',
+                updatedAt: 'Updated at',
+                windDirs: {
+                    N: 'North', NNE: 'North-NE', NE: 'Northeast', ENE: 'East-NE',
+                    E: 'East', ESE: 'East-SE', SE: 'Southeast', SSE: 'South-SE',
+                    S: 'South', SSW: 'South-SW', SW: 'Southwest', WSW: 'West-SW',
+                    W: 'West', WNW: 'West-NW', NW: 'Northwest', NNW: 'North-NW'
+                },
+                moonPhases: {
+                    new: { name: 'New Moon', tip: 'New moon: great time for soil rest and pruning.' },
+                    waxingCrescent: { name: 'Waxing Crescent', tip: 'Waxing moon: great for sowing leafy vegetables!' },
+                    firstQuarter: { name: 'First Quarter', tip: 'First quarter: ideal for transplanting and fruit plants!' },
+                    waxingGibbous: { name: 'Waxing Gibbous', tip: 'Waxing moon: perfect for your garden!' },
+                    full: { name: 'Full Moon', tip: 'Full moon: ideal for harvesting herbs and ripe crops!' },
+                    waningGibbous: { name: 'Waning Gibbous', tip: 'Waning moon: great for bulbs, roots, and fertilizing!' },
+                    lastQuarter: { name: 'Last Quarter', tip: 'Last quarter: ideal for pruning and weeding.' },
+                    waningCrescent: { name: 'Waning Crescent', tip: 'Waning moon: great for garden maintenance.' }
+                },
+                weatherMap: {
+                    clear: 'Clear', sunny: 'Sunny', fair: 'Fair',
+                    partlycloudy: 'Partly Cloudy', mostlysunny: 'Mostly Sunny',
+                    mostlycloudy: 'Mostly Cloudy', cloudy: 'Cloudy', overcast: 'Overcast',
+                    fog: 'Fog', mist: 'Mist', haze: 'Haze', smoke: 'Smoke', dust: 'Dust',
+                    drizzle: 'Drizzle', lightrain: 'Light Rain', rain: 'Rain',
+                    heavyrain: 'Heavy Rain', showers: 'Showers',
+                    tstorm: 'Thunderstorm', thunderstorm: 'Thunderstorm',
+                    snow: 'Snow', lightsnow: 'Light Snow', sleet: 'Sleet', freezingrain: 'Freezing Rain',
+                    wind: 'Windy', windy: 'Windy'
+                }
+            },
+            es: {
+                locale: 'es-ES',
+                speechLang: 'es-ES',
+                searchPlaceholder: 'Buscar ciudad...',
+                listenWeather: 'Escuchar Clima',
+                listenToday: 'Resumen de Hoy',
+                listen3Days: 'Próximos 3 días',
+                listenAlis: 'Pronóstico de Alis',
+                settingsTitle: 'Configuración',
+                languageLabel: 'Idioma',
+                unitLabel: 'Unidad de temperatura',
+                useGps: 'Mi ubicación',
+                refresh: 'Actualizar',
+                loadingData: 'Cargando datos en tiempo real de Xweather...',
+                metricWind: 'VIENTO',
+                metricDir: 'DIR',
+                metricPressure: 'PRESIÓN',
+                metricHumidity: 'HUMEDAD',
+                relativeLabel: 'Relativa',
+                metricMoon: 'LUNA',
+                metricGarden: 'JARDÍN',
+                metricSunrise: 'AMANECER',
+                metricSunset: 'ATARDECER',
+                timeLabel: 'Hora',
+                noFavCities: 'Sin ciudades guardadas. Busca o toca ♥.',
+                mapHint: 'Haz clic en el mapa para cambiar de zona',
+                donateBtn: 'Donar',
+                hourlyTitle: 'Pronóstico por Horas Hoy',
+                dailyTitle: 'Próximos 3 días',
+                tapForDetails: 'Toca un día para ver detalles',
+                poweredBy: 'Datos meteorológicos en tiempo real de Xweather',
+                hourLabel: 'HORA',
+                nowLabel: 'Hoy',
+                feelsLike: 'Sensación',
+                rainProb: 'Lluvia',
+                alisTitle: 'Pronóstico de Alis',
+                alisSubtitle: 'Asistente Meteorológica IA',
+                alisPlaceholder: 'Pregúntame algo sobre el clima...',
+                alisGreeting: '¡Hola! Soy Alis, tu asistente meteorológica personalizada. ¿Cómo te llamas? ¿Y para qué usas principalmente esta app (ej. surf, pesca, agricultura...)?',
+                quickChips: ['🏄 Surf', '🎣 Pesca', '🌱 Agricultura', '🚴 Ciclismo', '🥾 Senderismo'],
+                addedFav: 'añadida a favoritos',
+                removedFav: 'eliminada de favoritos',
+                gpsSuccess: '¡Ubicación GPS detectada!',
+                gpsDenied: 'GPS no disponible: mostrando clima de Roma',
+                audioGenerating: 'Preparando narración...',
+                audioPlaying: 'Reproducción de voz activa',
+                updatedAt: 'Actualizado a las',
+                windDirs: {
+                    N: 'Norte', NNE: 'Norte-NE', NE: 'Noreste', ENE: 'Este-NE',
+                    E: 'Este', ESE: 'Este-SE', SE: 'Sureste', SSE: 'Sur-SE',
+                    S: 'Sur', SSW: 'Sur-SO', SW: 'Suroeste', WSW: 'Oeste-SO',
+                    W: 'Oeste', WNW: 'Oeste-NO', NW: 'Noroeste', NNW: 'Norte-NO'
+                },
+                moonPhases: {
+                    new: { name: 'Luna Nueva', tip: 'Luna nueva: ideal para reposo de la tierra y podas.' },
+                    waxingCrescent: { name: 'Luna Creciente', tip: 'Luna creciente: ideal para sembrar hojas y brotes.' },
+                    firstQuarter: { name: 'Cuarto Creciente', tip: 'Cuarto creciente: perfecto para trasplantes.' },
+                    waxingGibbous: { name: 'Gibosa Creciente', tip: '¡Luna creciente: perfecta para tu huerto!' },
+                    full: { name: 'Luna Llena', tip: 'Luna llena: ideal para cosechar frutos y hierbas.' },
+                    waningGibbous: { name: 'Gibosa Menguante', tip: 'Luna menguante: ideal para raíces y abono.' },
+                    lastQuarter: { name: 'Cuarto Menguante', tip: 'Cuarto menguante: ideal para podar y limpiar.' },
+                    waningCrescent: { name: 'Luna Menguante', tip: 'Luna menguante: perfecto para cuidar el suelo.' }
+                },
+                weatherMap: {
+                    clear: 'Despejado', sunny: 'Soleado', fair: 'Buen tiempo',
+                    partlycloudy: 'Poco nuboso', mostlysunny: 'Mayormente soleado',
+                    mostlycloudy: 'Muy nuboso', cloudy: 'Nublado', overcast: 'Cubierto',
+                    fog: 'Niebla', mist: 'Neblina', haze: 'Calima', smoke: 'Humo', dust: 'Polvo',
+                    drizzle: 'Llovizna', lightrain: 'Lluvia ligera', rain: 'Lluvia',
+                    heavyrain: 'Lluvia fuerte', showers: 'Chubascos',
+                    tstorm: 'Tormenta', thunderstorm: 'Tormenta',
+                    snow: 'Nieve', lightsnow: 'Nieve ligera', sleet: 'Aguanieve', freezingrain: 'Lluvia helada',
+                    wind: 'Ventoso', windy: 'Ventoso'
+                }
+            },
+            fr: {
+                locale: 'fr-FR',
+                speechLang: 'fr-FR',
+                searchPlaceholder: 'Rechercher une ville...',
+                listenWeather: 'Écouter Météo',
+                listenToday: 'Aperçu d\'Aujourd\'hui',
+                listen3Days: 'Prochains 3 jours',
+                listenAlis: 'Prévisions d\'Alis',
+                settingsTitle: 'Paramètres',
+                languageLabel: 'Langue',
+                unitLabel: 'Unité de température',
+                useGps: 'Ma position',
+                refresh: 'Actualiser',
+                loadingData: 'Chargement des données Xweather en temps réel...',
+                metricWind: 'VENT',
+                metricDir: 'DIR',
+                metricPressure: 'PRESSION',
+                metricHumidity: 'HUMIDITÉ',
+                relativeLabel: 'Relative',
+                metricMoon: 'LUNE',
+                metricGarden: 'JARDIN',
+                metricSunrise: 'LEVER',
+                metricSunset: 'COUCHER',
+                timeLabel: 'Heure',
+                noFavCities: 'Aucune ville enregistrée. Recherchez ou ♥.',
+                mapHint: 'Cliquez sur la carte pour changer de lieu',
+                donateBtn: 'Faire un don',
+                hourlyTitle: 'Prévisions Horaires Aujourd\'hui',
+                dailyTitle: 'Prochains 3 jours',
+                tapForDetails: 'Touchez un jour pour les détails',
+                poweredBy: 'Données météo en temps réel par Xweather',
+                hourLabel: 'HEURE',
+                nowLabel: 'Maint.',
+                feelsLike: 'Ressenti',
+                rainProb: 'Pluie',
+                alisTitle: 'Prévisions d\'Alis',
+                alisSubtitle: 'Assistante Météo IA',
+                alisPlaceholder: 'Demandez-moi quelque chose sur la météo...',
+                alisGreeting: 'Bonjour ! Je suis Alis, votre assistante météo personnalisée. Comment vous appelez-vous ? Et pour quelle activité utilisez-vous cette app (ex. surf, pêche, jardinage...) ?',
+                quickChips: ['🏄 Surf', '🎣 Pêche', '🌱 Jardinage', '🚴 Vélo', '🥾 Randonnée'],
+                addedFav: 'ajoutée aux favoris',
+                removedFav: 'retirée des favoris',
+                gpsSuccess: 'Position GPS détectée !',
+                gpsDenied: 'GPS indisponible : météo de Rome affichée',
+                audioGenerating: 'Préparation de la voix...',
+                audioPlaying: 'Lecture vocale en cours',
+                updatedAt: 'Mis à jour à',
+                windDirs: {
+                    N: 'Nord', NNE: 'Nord-NE', NE: 'Nord-Est', ENE: 'Est-NE',
+                    E: 'Est', ESE: 'Est-SE', SE: 'Sud-Est', SSE: 'Sud-SE',
+                    S: 'Sud', SSW: 'Sud-SO', SW: 'Sud-Ouest', WSW: 'Ouest-SO',
+                    W: 'Ouest', WNW: 'Ouest-NO', NW: 'Nord-Ouest', NNW: 'Nord-NO'
+                },
+                moonPhases: {
+                    new: { name: 'Nouvelle Lune', tip: 'Nouvelle lune : idéal pour le repos du sol et la taille.' },
+                    waxingCrescent: { name: 'Premier Croissant', tip: 'Lune croissante : parfait pour semer les feuilles !' },
+                    firstQuarter: { name: 'Premier Quartier', tip: 'Premier quartier : idéal pour les repiquages !' },
+                    waxingGibbous: { name: 'Gibbeuse Croissante', tip: 'Lune croissante : parfaite pour votre potager !' },
+                    full: { name: 'Pleine Lune', tip: 'Pleine lune : idéal pour récolter herbes et fruits.' },
+                    waningGibbous: { name: 'Gibbeuse Décroissante', tip: 'Lune décroissante : idéale pour racines et engrais.' },
+                    lastQuarter: { name: 'Dernier Quartier', tip: 'Dernier quartier : parfait pour tailler et désherber.' },
+                    waningCrescent: { name: 'Dernier Croissant', tip: 'Lune décroissante : idéale pour l\'entretien du jardin.' }
+                },
+                weatherMap: {
+                    clear: 'Dégagé', sunny: 'Ensoleillé', fair: 'Beau temps',
+                    partlycloudy: 'Peu nuageux', mostlysunny: 'Plutôt ensoleillé',
+                    mostlycloudy: 'Très nuageux', cloudy: 'Nuageux', overcast: 'Couvert',
+                    fog: 'Brouillard', mist: 'Brume', haze: 'Brume sèche', smoke: 'Fumée', dust: 'Poussière',
+                    drizzle: 'Bruine', lightrain: 'Pluie légère', rain: 'Pluie',
+                    heavyrain: 'Forte pluie', showers: 'Averses',
+                    tstorm: 'Orage', thunderstorm: 'Orage',
+                    snow: 'Neige', lightsnow: 'Neige légère', sleet: 'Grésil', freezingrain: 'Pluie verglaçante',
+                    wind: 'Venteux', windy: 'Venteux'
+                }
+            }
+        };
+
+        function t(key) {
+            const lang = appState.lang || 'it';
+            return (I18N[lang] && I18N[lang][key]) || I18N.it[key] || key;
+        }
+
+        /* =========================================================================
+           4. UTILITY METEO, ICONE & CALCOLO LUNA
+           ========================================================================= */
+        function formatTemp(tempC) {
+            if (tempC === null || tempC === undefined || isNaN(tempC)) return '--°';
+            const val = appState.unit === 'F' ? Math.round((tempC * 9 / 5) + 32) : Math.round(tempC);
+            return `${val}°`;
+        }
+
+        function formatWind(kph) {
+            if (kph === null || kph === undefined || isNaN(kph)) return '--';
+            if (appState.unit === 'F') {
+                return (kph * 0.621371).toFixed(1);
+            }
+            return Number(kph).toFixed(1);
+        }
+
+        /**
+         * Converte codice icona / descrizione Xweather in emoji meteo nitida e descrizione localizzata
+         */
+        function mapXweatherCondition(iconCode = '', rawWeather = '', isDay = true) {
+            const ic = (iconCode || '').toLowerCase().replace('.png', '');
+            const rw = (rawWeather || '').toLowerCase();
+            const isNight = ic.endsWith('n') || isDay === false;
+            const dict = I18N[appState.lang || 'it'].weatherMap;
+
+            let emoji = isNight ? '🌙' : '☀️';
+            let label = rawWeather || dict.clear;
+
+            if (ic.includes('tstorm') || rw.includes('thunder') || rw.includes('storm')) {
+                emoji = '⛈️'; label = dict.tstorm;
+            } else if (ic.includes('snow') || ic.includes('blizzard') || ic.includes('flurr') || rw.includes('snow')) {
+                emoji = '❄️'; label = rw.includes('light') ? dict.lightsnow : dict.snow;
+            } else if (ic.includes('sleet') || ic.includes('freezing') || ic.includes('wintry')) {
+                emoji = '🌨️'; label = dict.sleet;
+            } else if (ic.includes('rain') || ic.includes('shower') || ic.includes('drizzle') || rw.includes('rain') || rw.includes('shower') || rw.includes('drizzle')) {
+                emoji = (ic.includes('shower') || rw.includes('light') || rw.includes('drizzle')) ? '🌦️' : '🌧️';
+                if (rw.includes('drizzle')) label = dict.drizzle;
+                else if (rw.includes('heavy')) label = dict.heavyrain;
+                else if (rw.includes('light')) label = dict.lightrain;
+                else if (rw.includes('shower')) label = dict.showers;
+                else label = dict.rain;
+            } else if (ic.includes('fog') || ic.includes('haze') || ic.includes('mist') || ic.includes('smoke') || rw.includes('fog') || rw.includes('mist') || rw.includes('haze')) {
+                emoji = '🌫️';
+                if (rw.includes('fog') || ic.includes('fog')) label = dict.fog;
+                else label = dict.mist;
+            } else if (ic === 'cloudy' || ic === 'cloudyn' || rw.includes('overcast') || rw === 'cloudy') {
+                emoji = '☁️'; label = rw.includes('overcast') ? dict.overcast : dict.cloudy;
+            } else if (ic.includes('mcloudy') || rw.includes('mostly cloudy')) {
+                emoji = isNight ? '☁️' : '🌥️'; label = dict.mostlycloudy;
+            } else if (ic.includes('pcloudy') || ic.includes('fair') || rw.includes('partly') || rw.includes('mostly sunny') || rw.includes('scattered')) {
+                emoji = isNight ? '☁️' : '⛅'; label = dict.partlycloudy;
+            } else if (ic.includes('wind') || rw.includes('wind')) {
+                emoji = '💨'; label = dict.wind;
+            } else if (ic.includes('clear') || ic.includes('sunny') || rw.includes('clear') || rw.includes('sunny')) {
+                emoji = isNight ? '🌙' : '☀️'; label = isNight ? dict.clear : dict.sunny;
+            }
+
+            return { emoji, label };
+        }
+
+        /**
+         * Calcola la fase lunare da Xweather sunmoon oppure con formula astronomica accurata
+         */
+        function resolveMoonData(xweatherMoonPhase = null) {
+            let phaseFrac = null;
+            if (xweatherMoonPhase && typeof xweatherMoonPhase.phase === 'number') {
+                phaseFrac = xweatherMoonPhase.phase; // 0.0 -> 1.0
+            } else {
+                // Calcolo astronomico sinodico di fallback (riferimento Luna Nuova 6 Gen 2000 18:14 UTC)
+                const synodic = 29.53058867;
+                const ref = Date.UTC(2000, 0, 6, 18, 14, 0);
+                const diffDays = (Date.now() - ref) / 86400000;
+                phaseFrac = ((diffDays % synodic) + synodic) % synodic / synodic;
+            }
+
+            const phases = I18N[appState.lang || 'it'].moonPhases;
+            if (phaseFrac < 0.03 || phaseFrac >= 0.97) return { icon: '🌑', ...phases.new };
+            if (phaseFrac < 0.22) return { icon: '🌒', ...phases.waxingCrescent };
+            if (phaseFrac < 0.28) return { icon: '🌓', ...phases.firstQuarter };
+            if (phaseFrac < 0.47) return { icon: '🌔', ...phases.waxingGibbous };
+            if (phaseFrac < 0.53) return { icon: '🌕', ...phases.full };
+            if (phaseFrac < 0.72) return { icon: '🌖', ...phases.waningGibbous };
+            if (phaseFrac < 0.78) return { icon: '🌗', ...phases.lastQuarter };
+            return { icon: '🌘', ...phases.waningCrescent };
+        }
+
+        function formatIsoTime(isoStr) {
+            if (!isoStr) return '--:--';
+            try {
+                // Estrae direttamente HH:MM locale dalla stringa ISO (es. 2026-12-02T07:14:00+01:00)
+                const match = String(isoStr).match(/T(\d{2}:\d{2})/);
+                if (match) return match[1];
+                const d = new Date(isoStr);
+                return d.toLocaleTimeString(t('locale'), { hour: '2-digit', minute: '2-digit' });
+            } catch {
+                return '--:--';
+            }
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colors = {
+                info: 'bg-[#162135]/95 border-sky-500/50 text-sky-100',
+                success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-100',
+                error: 'bg-rose-950/95 border-rose-500/50 text-rose-100'
+            };
+            toast.className = `pointer-events-auto border backdrop-blur-md rounded-2xl px-4 py-3 text-xs sm:text-sm font-semibold shadow-xl animate-fade-up ${colors[type] || colors.info}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(-6px)';
+                toast.style.transition = 'all 0.25s ease';
+                setTimeout(() => toast.remove(), 260);
+            }, 3400);
+        }
+
+        /* =========================================================================
+           5. INTEGRAZIONE XWEATHER API IN TEMPO REALE
+           ========================================================================= */
+        async function fetchXweatherEndpoint(path) {
+            const sep = path.includes('?') ? '&' : '?';
+            const url = `${XWEATHER_BASE_URL}${path}${sep}client_id=${encodeURIComponent(XWEATHER_CLIENT_ID)}&client_secret=${encodeURIComponent(XWEATHER_CLIENT_SECRET)}`;
+            const res = await fetch(url);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const json = await res.json();
+            if (json.success === false) {
+                throw new Error(json.error?.description || 'Xweather API error');
+            }
+            return json.response;
+        }
+
+        async function loadWeatherForCoords(lat, lon, displayName = null) {
+            const loadingOverlay = document.getElementById('loading-overlay');
+            loadingOverlay.classList.remove('hidden');
+
+            try {
+                const coordStr = `${Number(lat).toFixed(4)},${Number(lon).toFixed(4)}`;
+
+                // Chiamate parallele agli endpoint Xweather + reverse geocoding per nome città nitido
+                const [condRes, obsRes, hourlyRes, dailyRes, sunmoonRes, geoName] = await Promise.allSettled([
+                    fetchXweatherEndpoint(`/conditions/${coordStr}`),
+                    fetchXweatherEndpoint(`/observations/${coordStr}`),
+                    fetchXweatherEndpoint(`/forecasts/${coordStr}?filter=1hr&plimit=24`),
+                    fetchXweatherEndpoint(`/forecasts/${coordStr}?filter=day&plimit=5`),
+                    fetchXweatherEndpoint(`/sunmoon/${coordStr}`),
+                    displayName ? Promise.resolve(displayName) : reverseGeocodeCity(lat, lon)
+                ]);
+
+                // Estrazione Condizioni Attuali (preferenza /conditions, fallback /observations)
+                let currentRaw = null;
+                let xwPlace = null;
+
+                if (condRes.status === 'fulfilled' && condRes.value) {
+                    const item = Array.isArray(condRes.value) ? condRes.value[0] : condRes.value;
+                    xwPlace = item?.place || null;
+                    currentRaw = item?.periods?.[0] || item?.ob || null;
+                }
+                if (!currentRaw && obsRes.status === 'fulfilled' && obsRes.value) {
+                    const item = Array.isArray(obsRes.value) ? obsRes.value[0] : obsRes.value;
+                    xwPlace = xwPlace || item?.place || null;
+                    currentRaw = item?.ob || null;
+                }
+
+                // Estrazione Orarie
+                let hourlyPeriods = [];
+                if (hourlyRes.status === 'fulfilled' && hourlyRes.value) {
+                    const item = Array.isArray(hourlyRes.value) ? hourlyRes.value[0] : hourlyRes.value;
+                    hourlyPeriods = item?.periods || [];
+                    xwPlace = xwPlace || item?.place || null;
+                }
+
+                // Estrazione Giornaliere
+                let dailyPeriods = [];
+                if (dailyRes.status === 'fulfilled' && dailyRes.value) {
+                    const item = Array.isArray(dailyRes.value) ? dailyRes.value[0] : dailyRes.value;
+                    dailyPeriods = item?.periods || [];
+                    xwPlace = xwPlace || item?.place || null;
+                }
+
+                // Se non abbiamo nemmeno currentRaw, usiamo il primo slot orario/giornaliero
+                if (!currentRaw && hourlyPeriods.length > 0) {
+                    currentRaw = hourlyPeriods[0];
+                }
+                if (!currentRaw) {
+                    throw new Error('Nessun dato restituito da Xweather per questa località.');
+                }
+
+                // Estrazione Alba, Tramonto, Luna
+                let sunriseISO = null;
+                let sunsetISO = null;
+                let moonPhaseRaw = null;
+
+                if (sunmoonRes.status === 'fulfilled' && sunmoonRes.value) {
+                    const sm = Array.isArray(sunmoonRes.value) ? sunmoonRes.value[0] : sunmoonRes.value;
+                    sunriseISO = sm?.sun?.riseISO || null;
+                    sunsetISO = sm?.sun?.setISO || null;
+                    moonPhaseRaw = sm?.moon?.phase || null;
+                }
+                if (!sunriseISO && obsRes.status === 'fulfilled' && obsRes.value) {
+                    const obItem = Array.isArray(obsRes.value) ? obsRes.value[0] : obsRes.value;
+                    sunriseISO = obItem?.ob?.sunriseISO || null;
+                    sunsetISO = obItem?.ob?.sunsetISO || null;
+                }
+                if (!sunriseISO && dailyPeriods.length > 0) {
+                    sunriseISO = dailyPeriods[0]?.sunriseISO || null;
+                    sunsetISO = dailyPeriods[0]?.sunsetISO || null;
+                }
+
+                // Determinazione nome città pulito (es. "Roma, Lazio")
+                let resolvedCityName = (geoName.status === 'fulfilled' && geoName.value) ? geoName.value : null;
+                if (!resolvedCityName && xwPlace) {
+                    const cap = s => s ? s.replace(/\b\w/g, c => c.toUpperCase()) : '';
+                    resolvedCityName = xwPlace.state
+                        ? `${cap(xwPlace.name)}, ${cap(xwPlace.state)}`
+                        : `${cap(xwPlace.name)}${xwPlace.country ? ', ' + xwPlace.country.toUpperCase() : ''}`;
+                }
+                if (!resolvedCityName) resolvedCityName = `${lat.toFixed(2)}, ${lon.toFixed(2)}`;
+
+                // Normalizzazione oggetto Weather unificato
+                const tempC = currentRaw.tempC ?? currentRaw.avgTempC ?? currentRaw.maxTempC ?? 0;
+                const feelsC = currentRaw.feelslikeC ?? tempC;
+                const windKPH = currentRaw.windSpeedKPH ?? 0;
+                const windDir = (currentRaw.windDir || 'N').toUpperCase();
+                const pressureMB = Math.round(currentRaw.pressureMB ?? 1013);
+                const humidity = Math.round(currentRaw.humidity ?? 50);
+
+                appState.location = { name: resolvedCityName, lat: Number(lat), lon: Number(lon) };
+                appState.weather = {
+                    updatedAt: new Date(),
+                    current: {
+                        tempC,
+                        feelsC,
+                        windKPH,
+                        windDir,
+                        pressureMB,
+                        humidity,
+                        icon: currentRaw.icon || 'clear.png',
+                        weatherRaw: currentRaw.weatherPrimary || currentRaw.weather || 'Clear',
+                        isDay: currentRaw.isDay !== undefined ? currentRaw.isDay : true,
+                        sunriseISO,
+                        sunsetISO,
+                        moonPhaseRaw
+                    },
+                    hourly: hourlyPeriods.slice(0, 24).map(p => ({
+                        dateTimeISO: p.dateTimeISO,
+                        tempC: p.tempC ?? p.avgTempC ?? p.maxTempC ?? tempC,
+                        icon: p.icon || 'clear.png',
+                        weatherRaw: p.weatherPrimary || p.weather || 'Clear',
+                        isDay: p.isDay !== undefined ? p.isDay : true,
+                        pop: p.pop ?? 0,
+                        windKPH: p.windSpeedKPH ?? 0
+                    })),
+                    // Prossimi 3 giorni (escludiamo oggi se dailyPeriods[0] è oggi e abbiamo almeno 4 giorni)
+                    daily: selectNextThreeDays(dailyPeriods)
+                };
+
+                // Aggiorna mappa, UI e stato API
+                updateMapLocation(lat, lon, resolvedCityName);
+                renderDashboard();
+                updateApiStatusBadge(true);
+
+            } catch (err) {
+                console.error('Errore Xweather:', err);
+                updateApiStatusBadge(false, err.message);
+                showToast(`Xweather: ${err.message}`, 'error');
+            } finally {
+                loadingOverlay.classList.add('hidden');
+            }
+        }
+
+        function selectNextThreeDays(periods) {
+            if (!periods || periods.length === 0) return [];
+            const todayStr = new Date().toISOString().slice(0, 10);
+            const future = periods.filter(p => (p.dateTimeISO || '').slice(0, 10) > todayStr);
+            const chosen = future.length >= 3 ? future.slice(0, 3) : periods.slice(1, 4);
+            return chosen.map(p => ({
+                dateTimeISO: p.dateTimeISO,
+                maxTempC: p.maxTempC ?? p.avgTempC ?? 0,
+                minTempC: p.minTempC ?? p.avgTempC ?? 0,
+                icon: p.icon || 'cloudy.png',
+                weatherRaw: p.weatherPrimary || p.weather || 'Cloudy',
+                pop: p.pop ?? 0,
+                humidity: p.humidity ?? 50,
+                windKPH: p.windSpeedKPH ?? 0,
+                windDir: p.windDir || 'N'
+            }));
+        }
+
+        function updateApiStatusBadge(isOk, errMsg = '') {
+            const badge = document.getElementById('api-status-badge');
+            const timeEl = document.getElementById('api-last-update');
+            if (isOk) {
+                badge.className = 'inline-flex items-center gap-1.5 font-semibold text-emerald-400';
+                badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> Xweather Live`;
+                const hhmm = new Date().toLocaleTimeString(t('locale'), { hour: '2-digit', minute: '2-digit' });
+                timeEl.textContent = `${t('updatedAt')} ${hhmm}`;
+            } else {
+                badge.className = 'inline-flex items-center gap-1.5 font-semibold text-rose-400';
+                badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-400"></span> Errore API`;
+                timeEl.textContent = errMsg || 'Impossibile contattare Xweather';
+            }
+        }
+
+        function refreshCurrentWeather() {
+            loadWeatherForCoords(appState.location.lat, appState.location.lon, appState.location.name);
+        }
+
+        /* =========================================================================
+           6. RENDERING INTERFACCIA DASHBOARD
+           ========================================================================= */
+        function renderDashboard() {
+            if (!appState.weather) return;
+            const { current, hourly, daily } = appState.weather;
+            const langObj = I18N[appState.lang || 'it'];
+
+            // Data odierna formattata (es. "Mercoledì, 2 Dicembre")
+            const now = new Date();
+            const weekday = now.toLocaleDateString(langObj.locale, { weekday: 'long' });
+            const dayNum = now.getDate();
+            const month = now.toLocaleDateString(langObj.locale, { month: 'long' });
+            document.getElementById('hero-date').textContent = `${capitalize(weekday)}, ${dayNum} ${capitalize(month)}`;
+
+            // Hero info
+            document.getElementById('hero-city').textContent = appState.location.name;
+            document.getElementById('hero-temp').textContent = formatTemp(current.tempC);
+
+            const cond = mapXweatherCondition(current.icon, current.weatherRaw, current.isDay);
+            document.getElementById('hero-icon').textContent = cond.emoji;
+            document.getElementById('hero-condition').textContent = cond.label;
+            document.getElementById('hero-feels').textContent = `${t('feelsLike')} ${formatTemp(current.feelsC)}`;
+
+            // Cuore preferiti
+            updateFavoriteHeartUI();
+
+            // 8 Card Metriche
+            document.getElementById('val-wind').textContent = formatWind(current.windKPH);
+            document.getElementById('unit-wind').textContent = appState.unit === 'F' ? 'mph' : 'km/h';
+
+            document.getElementById('val-dir').textContent = current.windDir;
+            document.getElementById('val-dir-label').textContent = langObj.windDirs[current.windDir] || current.windDir;
+
+            document.getElementById('val-pressure').textContent = current.pressureMB;
+            document.getElementById('val-humidity').textContent = `${current.humidity}%`;
+
+            const moon = resolveMoonData(current.moonPhaseRaw);
+            document.getElementById('val-moon-icon').textContent = moon.icon;
+            document.getElementById('val-moon-name').textContent = moon.name;
+            document.getElementById('val-garden-tip').textContent = moon.tip;
+
+            document.getElementById('val-sunrise').textContent = formatIsoTime(current.sunriseISO);
+            document.getElementById('val-sunset').textContent = formatIsoTime(current.sunsetISO);
+
+            // Previsioni Orarie
+            renderHourlyForecast(hourly);
+
+            // Previsioni 3 Giorni
+            renderDailyForecast(daily);
+
+            // Preferiti
+            renderFavoritesBar();
+        }
+
+        function renderHourlyForecast(hourly) {
+            const container = document.getElementById('hourly-container');
+            container.innerHTML = '';
+
+            if (!hourly || hourly.length === 0) return;
+
+            hourly.forEach((slot, idx) => {
+                const isNow = idx === 0;
+                const timeStr = isNow ? t('nowLabel') : formatIsoTime(slot.dateTimeISO);
+                const cond = mapXweatherCondition(slot.icon, slot.weatherRaw, slot.isDay);
+
+                const card = document.createElement('div');
+                card.className = isNow
+                    ? 'shrink-0 w-[92px] sm:w-[100px] rounded-[24px] bg-white text-slate-900 border-2 border-[#00a8ff] shadow-lg shadow-sky-500/20 px-3 py-4 flex flex-col items-center justify-between gap-2.5 transition'
+                    : 'shrink-0 w-[90px] sm:w-[96px] rounded-[24px] bg-[#cfd5df] hover:bg-white text-slate-800 px-3 py-4 flex flex-col items-center justify-between gap-2.5 transition cursor-default';
+
+                card.innerHTML = `
+                    <div class="text-center">
+                        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500">${t('hourLabel')}</div>
+                        <div class="font-display text-sm sm:text-base font-extrabold text-slate-900 mt-0.5">${timeStr}</div>
+                    </div>
+                    <div class="text-3xl leading-none my-1" title="${cond.label}">${cond.emoji}</div>
+                    <div class="text-center">
+                        <div class="font-display text-lg sm:text-xl font-extrabold text-slate-900">${formatTemp(slot.tempC)}</div>
+                        ${slot.pop > 15 ? `<div class="text-[10px] font-bold text-sky-600 mt-0.5">💧 ${slot.pop}%</div>` : ''}
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        function renderDailyForecast(daily) {
+            const container = document.getElementById('daily-container');
+            container.innerHTML = '';
+
+            const langObj = I18N[appState.lang || 'it'];
+
+            daily.forEach((day, idx) => {
+                const d = new Date(day.dateTimeISO);
+                const dayName = capitalize(d.toLocaleDateString(langObj.locale, { weekday: 'long' }));
+                const dateSub = d.toLocaleDateString(langObj.locale, { day: 'numeric', month: 'long' });
+                const cond = mapXweatherCondition(day.icon, day.weatherRaw, true);
+
+                const wrapper = document.createElement('div');
+                wrapper.className = 'rounded-2xl bg-[#d5dbe5] hover:bg-[#e5eaf1] text-slate-800 transition overflow-hidden shadow-sm cursor-pointer';
+
+                wrapper.innerHTML = `
+                    <div class="px-5 py-4 flex items-center justify-between gap-3">
+                        <div class="min-w-[115px] sm:min-w-[150px]">
+                            <p class="font-display font-extrabold text-base sm:text-lg text-slate-900 leading-tight">${dayName}</p>
+                            <p class="text-xs font-medium text-slate-500 mt-0.5">${dateSub}</p>
+                        </div>
+
+                        <div class="flex items-center gap-2.5 flex-1 justify-center">
+                            <span class="text-2xl sm:text-3xl leading-none">${cond.emoji}</span>
+                            <span class="text-xs sm:text-sm font-semibold text-slate-700 hidden xs:inline sm:inline">${cond.label}</span>
+                        </div>
+
+                        <div class="flex items-center gap-2.5 sm:gap-3 shrink-0">
+                            <span class="font-display font-extrabold text-base sm:text-lg text-slate-900">${formatTemp(day.maxTempC)}</span>
+                            <div class="w-10 sm:w-14 h-2 rounded-full bg-gradient-to-r from-[#38bdf8] to-[#0284c7]"></div>
+                            <span class="font-display font-bold text-base sm:text-lg text-slate-500">${formatTemp(day.minTempC)}</span>
+                        </div>
+                    </div>
+
+                    <!-- Dettagli espandibili al click -->
+                    <div id="day-detail-${idx}" class="hidden px-5 pb-4 pt-1 border-t border-slate-300/70 bg-white/50 text-xs text-slate-700 grid grid-cols-3 gap-2">
+                        <div class="flex items-center gap-1.5 font-semibold">
+                            <span>💧</span> ${t('rainProb')}: <strong>${day.pop}%</strong>
+                        </div>
+                        <div class="flex items-center gap-1.5 font-semibold justify-center">
+                            <span>💨</span> ${t('metricWind')}: <strong>${formatWind(day.windKPH)} ${appState.unit === 'F' ? 'mph' : 'km/h'}</strong>
+                        </div>
+                        <div class="flex items-center gap-1.5 font-semibold justify-end">
+                            <span>💦</span> ${t('metricHumidity')}: <strong>${day.humidity}%</strong>
+                        </div>
+                    </div>
+                `;
+
+                wrapper.addEventListener('click', () => {
+                    const detail = document.getElementById(`day-detail-${idx}`);
+                    detail.classList.toggle('hidden');
+                });
+
+                container.appendChild(wrapper);
+            });
+        }
+
+        function scrollHourly(offset) {
+            document.getElementById('hourly-container').scrollBy({ left: offset, behavior: 'smooth' });
+        }
+
+        function capitalize(str) {
+            return str ? str.charAt(0).toUpperCase() + str.slice(1) : '';
+        }
+
+        /* =========================================================================
+           7. MAPPA INTERATTIVA OPENSTREETMAP (LEAFLET)
+           ========================================================================= */
+        function initMap() {
+            appState.map = L.map('weather-map', {
+                zoomControl: false,
+                scrollWheelZoom: false
+            }).setView([appState.location.lat, appState.location.lon], 10);
+
+            // Controlli zoom in alto a destra come da design
+            L.control.zoom({ position: 'topright' }).addTo(appState.map);
+
+            // Tile Esri World Street Map (gratuito, nessuna API key richiesta e compatibile con iframe)
+            const primaryTiles = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 18,
+                attribution: 'Tiles &copy; Esri &mdash; Source: Esri, OpenStreetMap'
+            });
+
+            // Fallback automatico su Esri World Topo Map (anch'esso gratuito senza API key)
+            let fallbackActivated = false;
+            primaryTiles.on('tileerror', () => {
+                if (fallbackActivated) return;
+                fallbackActivated = true;
+                appState.map.removeLayer(primaryTiles);
+                L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+                    maxZoom: 18,
+                    attribution: 'Tiles &copy; Esri'
+                }).addTo(appState.map);
+            });
+
+            primaryTiles.addTo(appState.map);
+
+            // Pin Verde stile GeoMeteoBsT
+            const greenPinIcon = L.divIcon({
+                className: 'custom-green-pin',
+                html: `<svg width="34" height="44" viewBox="0 0 34 44" fill="none" xmlns="http://www.w3.org/2000/svg" style="filter: drop-shadow(0 3px 6px rgba(0,0,0,0.35));">
+                    <path d="M17 0C7.611 0 0 7.611 0 17C0 29.75 17 44 17 44C17 44 34 29.75 34 17C34 7.611 26.389 0 17 0Z" fill="#7cb342"/>
+                    <circle cx="17" cy="16" r="6.5" fill="#ffffff"/>
+                </svg>`,
+                iconSize: [34, 44],
+                iconAnchor: [17, 44]
+            });
+
+            appState.marker = L.marker([appState.location.lat, appState.location.lon], { icon: greenPinIcon }).addTo(appState.map);
+
+            // Click sulla mappa per esplorare il meteo live Xweather di qualsiasi punto
+            appState.map.on('click', (e) => {
+                loadWeatherForCoords(e.latlng.lat, e.latlng.lng, null);
+            });
+        }
+
+        function updateMapLocation(lat, lon, label) {
+            if (!appState.map) return;
+            appState.map.setView([lat, lon], 10, { animate: true });
+            appState.marker.setLatLng([lat, lon]);
+            appState.marker.bindTooltip(label, { direction: 'top', offset: [0, -40] });
+            setTimeout(() => appState.map.invalidateSize(), 200);
+        }
+
+        /* =========================================================================
+           8. RICERCA CITTÀ, REVERSE GEOCODING & GPS
+           ========================================================================= */
+        const searchInput = document.getElementById('city-search-input');
+        const searchResultsBox = document.getElementById('search-results');
+
+        searchInput.addEventListener('input', () => {
+            const q = searchInput.value.trim();
+            clearTimeout(appState.searchTimer);
+            if (q.length < 2) {
+                searchResultsBox.classList.add('hidden');
+                return;
+            }
+            appState.searchTimer = setTimeout(() => performCitySearch(q), 320);
+        });
+
+        searchInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                const firstBtn = searchResultsBox.querySelector('button');
+                if (firstBtn) firstBtn.click();
+                else if (searchInput.value.trim().length >= 2) {
+                    performCitySearch(searchInput.value.trim(), true);
+                }
+            }
+        });
+
+        async function performCitySearch(query, autoSelectFirst = false) {
+            try {
+                const lang = appState.lang || 'it';
+                const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=6&addressdetails=1&accept-language=${lang}`;
+                const res = await fetch(url);
+                const items = await res.json();
+
+                if (!items || items.length === 0) {
+                    searchResultsBox.innerHTML = `<div class="px-4 py-3 text-xs text-slate-400">Nessun risultato trovato</div>`;
+                    searchResultsBox.classList.remove('hidden');
+                    return;
+                }
+
+                const formatted = items.map(item => {
+                    const a = item.address || {};
+                    const city = a.city || a.town || a.village || a.municipality || item.name || query;
+                    const region = a.state || a.county || a.country || '';
+                    const fullName = region && region !== city ? `${city}, ${region}` : city;
+                    return {
+                        name: fullName,
+                        sub: a.country || '',
+                        lat: parseFloat(item.lat),
+                        lon: parseFloat(item.lon)
+                    };
+                });
+
+                // Rimuovi duplicati per nome
+                const unique = formatted.filter((v, i, arr) => arr.findIndex(x => x.name === v.name) === i);
+
+                if (autoSelectFirst && unique[0]) {
+                    selectCityFromSearch(unique[0]);
+                    return;
+                }
+
+                searchResultsBox.innerHTML = unique.map((place, idx) => `
+                    <button
+                        type="button"
+                        data-idx="${idx}"
+                        class="w-full text-left px-4 py-3 hover:bg-sky-500/20 border-b border-slate-700/50 last:border-none flex items-center justify-between gap-2 transition cursor-pointer"
+                    >
+                        <span class="text-sm font-semibold text-white truncate">${escapeHtml(place.name)}</span>
+                        <span class="text-[11px] text-slate-400 shrink-0">${escapeHtml(place.sub)}</span>
+                    </button>
+                `).join('');
+
+                searchResultsBox.querySelectorAll('button').forEach((btn, idx) => {
+                    btn.addEventListener('click', () => selectCityFromSearch(unique[idx]));
+                });
+
+                searchResultsBox.classList.remove('hidden');
+            } catch (err) {
+                console.error('Errore ricerca città:', err);
+            }
+        }
+
+        function selectCityFromSearch(place) {
+            searchInput.value = '';
+            searchResultsBox.classList.add('hidden');
+            loadWeatherForCoords(place.lat, place.lon, place.name);
+        }
+
+        async function reverseGeocodeCity(lat, lon) {
+            try {
+                const lang = appState.lang || 'it';
+                const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=10&addressdetails=1&accept-language=${lang}`;
+                const res = await fetch(url);
+                const data = await res.json();
+                const a = data.address || {};
+                const city = a.city || a.town || a.village || a.municipality || a.county;
+                const region = a.state || a.country;
+                if (city && region && city !== region) return `${city}, ${region}`;
+                return city || region || null;
+            } catch {
+                return null;
+            }
+        }
+
+        function requestUserGeolocation(showFeedback = false) {
+            if (!navigator.geolocation) {
+                if (showFeedback) showToast(t('gpsDenied'), 'info');
+                loadWeatherForCoords(appState.location.lat, appState.location.lon, appState.location.name);
+                return;
+            }
+
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    if (showFeedback) showToast(t('gpsSuccess'), 'success');
+                    loadWeatherForCoords(pos.coords.latitude, pos.coords.longitude, null);
+                },
+                () => {
+                    if (showFeedback) showToast(t('gpsDenied'), 'info');
+                    loadWeatherForCoords(41.9028, 12.4964, 'Roma, Lazio');
+                },
+                { enableHighAccuracy: false, timeout: 6000, maximumAge: 300000 }
+            );
+        }
+
+        /* =========================================================================
+           9. GESTIONE CITTÀ PREFERITE
+           ========================================================================= */
+        function isCurrentFavorite() {
+            return appState.favorites.some(f => f.name === appState.location.name);
+        }
+
+        function toggleFavoriteCity() {
+            const loc = appState.location;
+            const idx = appState.favorites.findIndex(f => f.name === loc.name);
+            if (idx >= 0) {
+                appState.favorites.splice(idx, 1);
+                showToast(`${loc.name} ${t('removedFav')}`, 'info');
+            } else {
+                appState.favorites.unshift({ name: loc.name, lat: loc.lat, lon: loc.lon });
+                if (appState.favorites.length > 6) appState.favorites.pop();
+                showToast(`${loc.name} ${t('addedFav')}`, 'success');
+            }
+            localStorage.setItem('geometeo_favorites', JSON.stringify(appState.favorites));
+            updateFavoriteHeartUI();
+            renderFavoritesBar();
+        }
+
+        function updateFavoriteHeartUI() {
+            const heart = document.getElementById('fav-heart-icon');
+            if (isCurrentFavorite()) {
+                heart.setAttribute('fill', '#ffffff');
+                heart.classList.add('text-white', 'scale-110');
+            } else {
+                heart.setAttribute('fill', 'none');
+                heart.classList.remove('scale-110');
+            }
+        }
+
+        function renderFavoritesBar() {
+            const bar = document.getElementById('favorites-bar');
+            if (appState.favorites.length === 0) {
+                bar.innerHTML = `<span>${t('noFavCities')}</span>`;
+                return;
+            }
+
+            bar.innerHTML = appState.favorites.map((fav, idx) => {
+                const active = fav.name === appState.location.name;
+                return `
+                    <div class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold border transition ${
+                        active
+                            ? 'bg-sky-500/25 border-sky-400 text-sky-200'
+                            : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:border-sky-400/60'
+                    }">
+                        <button onclick="loadWeatherForCoords(${fav.lat}, ${fav.lon}, '${fav.name.replace(/'/g, "\\'")}')" class="cursor-pointer hover:text-white">${escapeHtml(fav.name)}</button>
+                        <button onclick="removeFavoriteByIndex(${idx})" class="text-slate-400 hover:text-rose-400 ml-0.5 cursor-pointer" title="Rimuovi">&times;</button>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function removeFavoriteByIndex(idx) {
+            appState.favorites.splice(idx, 1);
+            localStorage.setItem('geometeo_favorites', JSON.stringify(appState.favorites));
+            updateFavoriteHeartUI();
+            renderFavoritesBar();
+        }
+
+        /* =========================================================================
+           10. LINGUA & IMPOSTAZIONI
+           ========================================================================= */
+        function selectInitialLanguage(lang) {
+            appState.lang = lang;
+            localStorage.setItem('geometeo_lang', lang);
+            document.getElementById('lang-modal').classList.add('hidden');
+            applyLanguageUI();
+            initAlisConversation();
+            requestUserGeolocation(false);
+        }
+
+        function changeLanguage(lang) {
+            appState.lang = lang;
+            localStorage.setItem('geometeo_lang', lang);
+            applyLanguageUI();
+            if (appState.weather) renderDashboard();
+            updateSettingsButtons();
+            if (appState.alisMessages.length <= 1) initAlisConversation();
+        }
+
+        function setUnit(unit) {
+            appState.unit = unit;
+            localStorage.setItem('geometeo_unit', unit);
+            updateSettingsButtons();
+            if (appState.weather) renderDashboard();
+        }
+
+        function applyLanguageUI() {
+            const lang = appState.lang || 'it';
+            document.documentElement.lang = lang;
+            document.querySelectorAll('[data-i18n]').forEach(el => {
+                const key = el.getAttribute('data-i18n');
+                el.textContent = t(key);
+            });
+            document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+                const key = el.getAttribute('data-i18n-placeholder');
+                el.setAttribute('placeholder', t(key));
+            });
+            renderAlisQuickChips();
+            updateSettingsButtons();
+        }
+
+        function updateSettingsButtons() {
+            document.querySelectorAll('.lang-opt-btn').forEach(btn => {
+                const isSelected = btn.getAttribute('data-lang-btn') === (appState.lang || 'it');
+                btn.className = isSelected
+                    ? 'lang-opt-btn flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-sky-400 bg-sky-500/20 text-white text-sm font-bold transition cursor-pointer'
+                    : 'lang-opt-btn flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-slate-700 bg-slate-800/60 hover:border-sky-400 text-slate-300 text-sm font-semibold transition cursor-pointer';
+            });
+
+            const cBtn = document.getElementById('unit-c-btn');
+            const fBtn = document.getElementById('unit-f-btn');
+            cBtn.className = appState.unit === 'C'
+                ? 'px-4 py-2.5 rounded-xl border border-sky-400 bg-sky-500/20 text-white text-sm font-bold transition cursor-pointer'
+                : 'px-4 py-2.5 rounded-xl border border-slate-700 bg-slate-800/60 text-slate-300 text-sm font-semibold transition cursor-pointer';
+            fBtn.className = appState.unit === 'F'
+                ? 'px-4 py-2.5 rounded-xl border border-sky-400 bg-sky-500/20 text-white text-sm font-bold transition cursor-pointer'
+                : 'px-4 py-2.5 rounded-xl border border-slate-700 bg-slate-800/60 text-slate-300 text-sm font-semibold transition cursor-pointer';
+        }
+
+        function openSettingsModal() {
+            updateSettingsButtons();
+            document.getElementById('settings-modal').classList.remove('hidden');
+        }
+
+        function closeSettingsModal() {
+            document.getElementById('settings-modal').classList.add('hidden');
+        }
+
+        /* =========================================================================
+           11. ASCOLTA METEO (GEMINI TTS + FALLBACK WEB SPEECH API)
+           ========================================================================= */
+        function toggleListenMenu(forceState = null) {
+            const menu = document.getElementById('listen-menu');
+            const chev = document.getElementById('listen-chevron');
+            const willOpen = forceState !== null ? forceState : menu.classList.contains('hidden');
+            menu.classList.toggle('hidden', !willOpen);
+            chev.style.transform = willOpen ? 'rotate(180deg)' : 'rotate(0deg)';
+        }
+
+        document.getElementById('audio-stop-btn').addEventListener('click', stopSpeech);
+
+        function stopSpeech() {
+            if (appState.activeAudio) {
+                appState.activeAudio.pause();
+                appState.activeAudio = null;
+            }
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+            }
+            appState.isSpeaking = false;
+            document.getElementById('audio-banner').classList.add('hidden');
+        }
+
+        async function speakWeather(mode) {
+            toggleListenMenu(false);
+            if (!appState.weather) return;
+
+            stopSpeech();
+            const banner = document.getElementById('audio-banner');
+            const bannerTitle = document.getElementById('audio-banner-title');
+            const bannerStatus = document.getElementById('audio-banner-status');
+
+            banner.classList.remove('hidden');
+            bannerStatus.textContent = t('audioGenerating');
+
+            let textToSpeak = '';
+            const { current, daily } = appState.weather;
+            const cond = mapXweatherCondition(current.icon, current.weatherRaw, current.isDay);
+            const moon = resolveMoonData(current.moonPhaseRaw);
+            const tempVal = appState.unit === 'F' ? Math.round((current.tempC * 9 / 5) + 32) : Math.round(current.tempC);
+            const unitWord = appState.unit === 'F' ? 'Fahrenheit' : 'gradi';
+
+            if (mode === 'today') {
+                bannerTitle.textContent = t('listenToday');
+                if (appState.lang === 'en') {
+                    textToSpeak = `Today's weather in ${appState.location.name}. Currently ${cond.label} with ${tempVal} degrees. Wind is blowing at ${formatWind(current.windKPH)} kilometers per hour, humidity is ${current.humidity} percent, and pressure is ${current.pressureMB} millibars. Sunrise is at ${formatIsoTime(current.sunriseISO)} and sunset at ${formatIsoTime(current.sunsetISO)}. Moon phase: ${moon.name}.`;
+                } else if (appState.lang === 'es') {
+                    textToSpeak = `El clima de hoy en ${appState.location.name}. Actualmente ${cond.label} con ${tempVal} grados. El viento sopla a ${formatWind(current.windKPH)} kilómetros por hora, humedad del ${current.humidity} por ciento y presión de ${current.pressureMB} milibares. Amanecer a las ${formatIsoTime(current.sunriseISO)} y atardecer a las ${formatIsoTime(current.sunsetISO)}.`;
+                } else if (appState.lang === 'fr') {
+                    textToSpeak = `Météo d'aujourd'hui à ${appState.location.name}. Actuellement ${cond.label} avec ${tempVal} degrés. Vent à ${formatWind(current.windKPH)} kilomètres par heure, humidité de ${current.humidity} pour cent et pression de ${current.pressureMB} millibars. Lever du soleil à ${formatIsoTime(current.sunriseISO)} et coucher à ${formatIsoTime(current.sunsetISO)}.`;
+                } else {
+                    textToSpeak = `Panoramica meteo di oggi per ${appState.location.name}. Attualmente ${cond.label} con ${tempVal} ${unitWord}. Il vento soffia a ${formatWind(current.windKPH)} chilometri orari, l'umidità è al ${current.humidity} per cento e la pressione è di ${current.pressureMB} millibar. L'alba è alle ${formatIsoTime(current.sunriseISO)} e il tramonto alle ${formatIsoTime(current.sunsetISO)}. Fase lunare: ${moon.name}.`;
+                }
+            } else if (mode === '3days') {
+                bannerTitle.textContent = t('listen3Days');
+                const langObj = I18N[appState.lang || 'it'];
+                const parts = daily.map(d => {
+                    const dayName = new Date(d.dateTimeISO).toLocaleDateString(langObj.locale, { weekday: 'long' });
+                    const dCond = mapXweatherCondition(d.icon, d.weatherRaw, true);
+                    const max = formatTemp(d.maxTempC).replace('°', '');
+                    const min = formatTemp(d.minTempC).replace('°', '');
+                    if (appState.lang === 'en') return `${dayName}: ${dCond.label}, high of ${max}, low of ${min} degrees.`;
+                    if (appState.lang === 'es') return `${dayName}: ${dCond.label}, máxima de ${max} y mínima de ${min} grados.`;
+                    if (appState.lang === 'fr') return `${dayName} : ${dCond.label}, maximale de ${max} et minimale de ${min} degrés.`;
+                    return `${dayName}: ${dCond.label}, massima ${max} e minima ${min} gradi.`;
+                });
+                textToSpeak = `${t('listen3Days')} - ${appState.location.name}. ` + parts.join(' ');
+            } else if (mode === 'alis') {
+                bannerTitle.textContent = t('listenAlis');
+                if (appState.alisLastForecastText) {
+                    textToSpeak = appState.alisLastForecastText;
+                } else {
+                    // Genera una previsione personalizzata vocale tramite Alis AI
+                    textToSpeak = await generateAlisVoiceBriefing();
+                }
+            }
+
+            // Rimuovi eventuale markdown o emoji per una lettura fluida
+            const cleanText = textToSpeak.replace(/[*#_`~]/g, '').replace(/[\u{1F300}-\u{1FAFF}]/gu, '').trim();
+
+            // Tentativo 1: Gemini TTS (alta qualità) -> Fallback: Web Speech API
+            const playedViaGemini = await playWithGeminiTTS(cleanText);
+            if (!playedViaGemini) {
+                playWithBrowserTTS(cleanText);
+            }
+        }
+
+        async function playWithGeminiTTS(text) {
+            try {
+                const payload = {
+                    contents: [{ parts: [{ text: `Read naturally and clearly as a friendly weather broadcaster: ${text}` }] }],
+                    generationConfig: {
+                        responseModalities: ['AUDIO'],
+                        speechConfig: {
+                            voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } }
+                        }
+                    },
+                    model: 'gemini-2.5-flash-preview-tts'
+                };
+
+                const res = await fetchWithBackoff(
+                    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${GEMINI_API_KEY}`,
+                    payload,
+                    1 // 1 solo retry rapido per non ritardare la voce
+                );
+
+                const part = res?.candidates?.[0]?.content?.parts?.[0];
+                const audioData = part?.inlineData?.data;
+                const mimeType = part?.inlineData?.mimeType || 'audio/L16;rate=24000';
+
+                if (!audioData) return false;
+
+                const rateMatch = mimeType.match(/rate=(\d+)/);
+                const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+                const pcmBuffer = base64ToArrayBuffer(audioData);
+                const pcm16 = new Int16Array(pcmBuffer);
+                const wavBlob = pcmToWav(pcm16, sampleRate);
+                const audioUrl = URL.createObjectURL(wavBlob);
+
+                const audio = new Audio(audioUrl);
+                appState.activeAudio = audio;
+                appState.isSpeaking = true;
+                document.getElementById('audio-banner-status').textContent = t('audioPlaying');
+
+                audio.onended = () => {
+                    URL.revokeObjectURL(audioUrl);
+                    stopSpeech();
+                };
+                audio.onerror = () => {
+                    URL.revokeObjectURL(audioUrl);
+                    playWithBrowserTTS(text);
+                };
+
+                await audio.play();
+                return true;
+            } catch {
+                return false;
+            }
+        }
+
+        function playWithBrowserTTS(text) {
+            if (!('speechSynthesis' in window)) {
+                stopSpeech();
+                showToast('Sintesi vocale non supportata su questo browser.', 'error');
+                return;
+            }
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(text);
+            utter.lang = t('speechLang');
+            utter.rate = 1.0;
+            utter.onstart = () => {
+                appState.isSpeaking = true;
+                document.getElementById('audio-banner-status').textContent = t('audioPlaying');
+            };
+            utter.onend = () => stopSpeech();
+            utter.onerror = () => stopSpeech();
+            window.speechSynthesis.speak(utter);
+        }
+
+        function base64ToArrayBuffer(base64) {
+            const binary = atob(base64);
+            const len = binary.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
+            return bytes.buffer;
+        }
+
+        function pcmToWav(pcm16, sampleRate) {
+            const numChannels = 1;
+            const bitsPerSample = 16;
+            const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
+            const blockAlign = numChannels * (bitsPerSample / 8);
+            const dataSize = pcm16.length * 2;
+            const buffer = new ArrayBuffer(44 + dataSize);
+            const view = new DataView(buffer);
+
+            const writeStr = (offset, str) => {
+                for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+            };
+
+            writeStr(0, 'RIFF');
+            view.setUint32(4, 36 + dataSize, true);
+            writeStr(8, 'WAVE');
+            writeStr(12, 'fmt ');
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true);
+            view.setUint16(22, numChannels, true);
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, byteRate, true);
+            view.setUint16(32, blockAlign, true);
+            view.setUint16(34, bitsPerSample, true);
+            writeStr(36, 'data');
+            view.setUint32(40, dataSize, true);
+
+            let offset = 44;
+            for (let i = 0; i < pcm16.length; i++, offset += 2) {
+                view.setInt16(offset, pcm16[i], true);
+            }
+            return new Blob([buffer], { type: 'audio/wav' });
+        }
+
+        /* =========================================================================
+           12. ALIS AI CHATBOT (POWERED BY GEMINI API + LIVE XWEATHER CONTEXT)
+           ========================================================================= */
+        function toggleAlisChat(forceState = null) {
+            const win = document.getElementById('alis-chat-window');
+            const iconChat = document.getElementById('alis-fab-icon-chat');
+            const iconClose = document.getElementById('alis-fab-icon-close');
+            const open = forceState !== null ? forceState : win.classList.contains('hidden');
+
+            appState.alisOpen = open;
+            win.classList.toggle('hidden', !open);
+            iconChat.classList.toggle('hidden', open);
+            iconClose.classList.toggle('hidden', !open);
+
+            if (open) {
+                if (appState.alisMessages.length === 0) initAlisConversation();
+                setTimeout(() => document.getElementById('alis-input').focus(), 120);
+            }
+        }
+
+        function initAlisConversation() {
+            appState.alisMessages = [{ role: 'model', text: t('alisGreeting') }];
+            appState.alisLastForecastText = '';
+            renderAlisMessages();
+            renderAlisQuickChips();
+        }
+
+        function resetAlisChat() {
+            initAlisConversation();
+        }
+
+        function renderAlisQuickChips() {
+            const box = document.getElementById('alis-quick-chips');
+            const chips = I18N[appState.lang || 'it'].quickChips;
+            box.innerHTML = chips.map(label => `
+                <button
+                    type="button"
+                    onclick="sendQuickChip('${label.replace(/'/g, "\\'")}')"
+                    class="shrink-0 text-xs font-semibold bg-slate-100 hover:bg-sky-100 hover:text-sky-700 text-slate-600 px-3 py-1.5 rounded-full transition cursor-pointer"
+                >${label}</button>
+            `).join('');
+        }
+
+        function sendQuickChip(label) {
+            const input = document.getElementById('alis-input');
+            const lang = appState.lang || 'it';
+            if (lang === 'en') input.value = `I mainly use the app for ${label}. What do you recommend today and for the next 3 days?`;
+            else if (lang === 'es') input.value = `Uso la app principalmente para ${label}. ¿Qué me recomiendas para hoy y los próximos 3 días?`;
+            else if (lang === 'fr') input.value = `J'utilise surtout l'app pour ${label}. Que conseillez-vous aujourd'hui et pour les 3 prochains jours ?`;
+            else input.value = `Uso l'app principalmente per ${label}. Cosa mi consigli per oggi e i prossimi 3 giorni?`;
+            handleAlisSubmit(new Event('submit'));
+        }
+
+        function renderAlisMessages() {
+            const container = document.getElementById('alis-messages');
+            container.innerHTML = appState.alisMessages.map(msg => {
+                const isUser = msg.role === 'user';
+                return `
+                    <div class="flex ${isUser ? 'justify-end' : 'justify-start'}">
+                        <div class="${
+                            isUser
+                                ? 'bg-[#009ef7] text-white rounded-2xl rounded-br-sm'
+                                : 'bg-white text-slate-800 border border-slate-200/80 rounded-2xl rounded-bl-sm shadow-sm'
+                        } px-4 py-3 text-sm leading-relaxed max-w-[86%] whitespace-pre-wrap">${escapeHtml(msg.text)}</div>
+                    </div>
+                `;
+            }).join('');
+
+            if (appState.alisBusy) {
+                container.innerHTML += `
+                    <div class="flex justify-start">
+                        <div class="bg-white border border-slate-200/80 rounded-2xl rounded-bl-sm px-4 py-3 shadow-sm flex items-center gap-1.5">
+                            <span class="typing-dot w-2 h-2 rounded-full bg-sky-500"></span>
+                            <span class="typing-dot w-2 h-2 rounded-full bg-sky-500"></span>
+                            <span class="typing-dot w-2 h-2 rounded-full bg-sky-500"></span>
+                        </div>
+                    </div>
+                `;
+            }
+
+            container.scrollTop = container.scrollHeight;
+        }
+
+        function buildWeatherContextForAlis() {
+            if (!appState.weather) return 'Dati meteo non ancora caricati.';
+            const { current, hourly, daily } = appState.weather;
+            const cond = mapXweatherCondition(current.icon, current.weatherRaw, current.isDay);
+            const moon = resolveMoonData(current.moonPhaseRaw);
+
+            const hourlySummary = hourly.slice(0, 8).map(h =>
+                `${formatIsoTime(h.dateTimeISO)}: ${formatTemp(h.tempC)} (${h.weatherRaw}, rain ${h.pop}%)`
+            ).join(' | ');
+
+            const dailySummary = daily.map(d =>
+                `${d.dateTimeISO?.slice(0, 10)}: max ${formatTemp(d.maxTempC)}, min ${formatTemp(d.minTempC)}, ${d.weatherRaw}, rain ${d.pop}%, wind ${formatWind(d.windKPH)}`
+            ).join(' | ');
+
+            return `
+Location: ${appState.location.name} (${appState.location.lat.toFixed(2)}, ${appState.location.lon.toFixed(2)})
+Current live Xweather data: Temp ${formatTemp(current.tempC)} (Feels like ${formatTemp(current.feelsC)}), Condition: ${cond.label}, Wind: ${formatWind(current.windKPH)} ${appState.unit === 'F' ? 'mph' : 'km/h'} from ${current.windDir}, Pressure: ${current.pressureMB} mBar, Humidity: ${current.humidity}%, Sunrise: ${formatIsoTime(current.sunriseISO)}, Sunset: ${formatIsoTime(current.sunsetISO)}, Moon: ${moon.name}.
+Next hours: ${hourlySummary}
+Next 3 days: ${dailySummary}
+            `.trim();
+        }
+
+        async function handleAlisSubmit(event) {
+            event.preventDefault();
+            if (appState.alisBusy) return;
+
+            const input = document.getElementById('alis-input');
+            const text = input.value.trim();
+            if (!text) return;
+
+            input.value = '';
+            appState.alisMessages.push({ role: 'user', text });
+            appState.alisBusy = true;
+            document.getElementById('alis-send-btn').disabled = true;
+            renderAlisMessages();
+
+            try {
+                const reply = await callGeminiAlis(appState.alisMessages);
+                appState.alisMessages.push({ role: 'model', text: reply });
+                appState.alisLastForecastText = reply;
+            } catch (err) {
+                const fallback = buildSmartLocalAlisReply(text);
+                appState.alisMessages.push({ role: 'model', text: fallback });
+                appState.alisLastForecastText = fallback;
+            } finally {
+                appState.alisBusy = false;
+                document.getElementById('alis-send-btn').disabled = false;
+                renderAlisMessages();
+            }
+        }
+
+        async function callGeminiAlis(messages) {
+            const langMap = { it: 'Italian', en: 'English', es: 'Spanish', fr: 'French' };
+            const targetLang = langMap[appState.lang || 'it'] || 'Italian';
+
+            const systemPrompt = `You are Alis, the warm, expert AI weather assistant of GeoMeteoBsT.
+Respond strictly in ${targetLang}. Keep answers concise, friendly, practical, and easy to read (max 120 words, no heavy markdown tables).
+Use ONLY the real-time Xweather data provided below to give tailored advice for today and the next 3 days based on the user's name and hobbies/activities (e.g. surfing, fishing, agriculture, cycling, hiking, daily plans).
+
+REAL-TIME XWEATHER DATA:
+${buildWeatherContextForAlis()}`;
+
+            const contents = messages.map(m => ({
+                role: m.role === 'user' ? 'user' : 'model',
+                parts: [{ text: m.text }]
+            }));
+
+            const payload = {
+                contents,
+                systemInstruction: { parts: [{ text: systemPrompt }] }
+            };
+
+            const res = await fetchWithBackoff(
+                `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${GEMINI_API_KEY}`,
+                payload,
+                3
+            );
+
+            const replyText = res?.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (!replyText) throw new Error('Empty Gemini response');
+            return replyText.trim();
+        }
+
+        async function generateAlisVoiceBriefing() {
+            try {
+                const langPrompt = appState.lang === 'en'
+                    ? 'Give a brief, warm spoken weather briefing for today and the next 3 days with practical advice.'
+                    : appState.lang === 'es'
+                    ? 'Dame un breve resumen hablado del clima para hoy y los próximos 3 días con consejos prácticos.'
+                    : appState.lang === 'fr'
+                    ? 'Fais-moi un bref bulletin météo parlé pour aujourd\'hui et les 3 prochains jours avec des conseils pratiques.'
+                    : 'Fammi un breve bollettino meteo parlato, caldo e amichevole per oggi e i prossimi 3 giorni con un consiglio pratico.';
+                const briefing = await callGeminiAlis([{ role: 'user', text: langPrompt }]);
+                appState.alisLastForecastText = briefing;
+                return briefing;
+            } catch {
+                return buildSmartLocalAlisReply('');
+            }
+        }
+
+        function buildSmartLocalAlisReply(userText) {
+            if (!appState.weather) return t('alisGreeting');
+            const { current } = appState.weather;
+            const cond = mapXweatherCondition(current.icon, current.weatherRaw, current.isDay);
+            const moon = resolveMoonData(current.moonPhaseRaw);
+            if (appState.lang === 'en') {
+                return `Here is my live tip for ${appState.location.name}: it is currently ${cond.label} at ${formatTemp(current.tempC)}, wind ${formatWind(current.windKPH)} km/h and humidity ${current.humidity}%. ${moon.tip}`;
+            }
+            return `Ecco il mio consiglio live per ${appState.location.name}: adesso abbiamo ${cond.label} con ${formatTemp(current.tempC)}, vento a ${formatWind(current.windKPH)} km/h e umidità al ${current.humidity}%. ${moon.tip}`;
+        }
+
+        async function fetchWithBackoff(url, payload, maxRetries = 3) {
+            let delay = 1000;
+            for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                try {
+                    const response = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    if (response.ok) return await response.json();
+                    if (response.status !== 429 && response.status < 500) {
+                        throw new Error(`API status ${response.status}`);
+                    }
+                } catch (err) {
+                    if (attempt === maxRetries) throw err;
+                }
+                await new Promise(r => setTimeout(r, delay));
+                delay *= 2;
+            }
+            throw new Error('Request failed after retries');
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        /* =========================================================================
+           13. CHIUSURA DROPDOWN AL CLICK ESTERNO & AVVIO APP
+           ========================================================================= */
+        document.addEventListener('click', (e) => {
+            const listenWrap = document.getElementById('listen-dropdown-wrapper');
+            if (listenWrap && !listenWrap.contains(e.target)) {
+                toggleListenMenu(false);
+            }
+            if (!searchInput.contains(e.target) && !searchResultsBox.contains(e.target)) {
+                searchResultsBox.classList.add('hidden');
+            }
+        });
+
+        window.addEventListener('DOMContentLoaded', () => {
+            initMap();
+
+            if (!appState.lang) {
+                // Prima apertura: mostra modale selezione lingua come da design
+                document.getElementById('lang-modal').classList.remove('hidden');
+                // Precarica intanto Roma sullo sfondo
+                loadWeatherForCoords(41.9028, 12.4964, 'Roma, Lazio');
+            } else {
+                applyLanguageUI();
+                initAlisConversation();
+                requestUserGeolocation(false);
+            }
+
+            // Aggiornamento automatico in tempo reale ogni 10 minuti
+            appState.autoRefreshTimer = setInterval(() => {
+                refreshCurrentWeather();
+            }, 600000);
+        });
+    </script>
+</body>
+</html>
